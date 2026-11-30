@@ -3,7 +3,6 @@
 import argparse
 import fcntl
 import json
-import os
 from pathlib import Path
 import signal
 import subprocess
@@ -28,6 +27,7 @@ from scripts.retrieval_training_segment import run_segment
 from scripts.single_fact_preflight import check_inputs
 from scripts.single_fact_scoring import SingleFactBenchmark, accuracy_summary, assignment_summary, paired_comparison
 from utils.precision import precision_context
+from training.execution import Execution, allocation_metadata
 from utils.seed import seed_everything
 
 
@@ -197,16 +197,16 @@ def finish_comparison(output):
             atomic_json(output / "complete.json", {"complete": True, "save_traces": True})
 
 
-def pipeline(output, job_id, restart, device, phase="all"):
+def pipeline(output, job_id, restart, device, phase="all", finalize=True):
     if phase != "all" and phase not in PHASE_ALLOCATIONS:
         raise ValueError(f"Unknown single-fact phase: {phase}")
     check_inputs()
     output.mkdir(parents=True, exist_ok=True)
     budget = MAX_ALLOCATIONS if phase == "all" else PHASE_ALLOCATIONS[phase]
     job_output = output if phase == "all" else output / "jobs" / phase
-    ensure_manifest(job_output / "job.json", {"job_id": job_id, "max_allocations": budget,
+    ensure_manifest(job_output / "job.json", allocation_metadata({"job_id": job_id, "max_allocations": budget,
                     "hours_per_allocation": 2, "save_traces": True,
-                    "selection": "fixed final checkpoints; no test-guided tuning or checkpoint selection"})
+                    "selection": "fixed final checkpoints; no test-guided tuning or checkpoint selection"}))
     if phase == "all":
         arms = ("acquisition", "narrow", "mixed")
     elif phase == "baselines":
@@ -269,7 +269,8 @@ def pipeline(output, job_id, restart, device, phase="all"):
             atomic_json(output / "complete.json", {"complete": True, "save_traces": True})
         else:
             atomic_json(job_output / "complete.json", {"complete": True, "save_traces": True})
-            finish_comparison(output)
+            if finalize:
+                finish_comparison(output)
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
@@ -279,16 +280,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--phase", choices=["all", *PHASE_ALLOCATIONS], default="all")
+    parser.add_argument("--defer-comparison", action="store_true")
     args = parser.parse_args()
-    job_id = os.environ["SLURM_JOB_ID"]
-    restart = int(os.environ.get("SLURM_RESTART_COUNT", "0"))
-    if not job_id.isdigit() or not torch.cuda.is_available():
-        raise ValueError("Expected a CUDA Slurm allocation")
+    execution = Execution.current()
+    if not torch.cuda.is_available():
+        raise ValueError("Expected a CUDA allocation")
     budget = MAX_ALLOCATIONS if args.phase == "all" else PHASE_ALLOCATIONS[args.phase]
-    if restart >= budget:
+    if execution.attempt >= budget:
         raise ValueError("Pipeline allocation budget exhausted")
     seed_everything(42)
-    pipeline(args.output_dir, job_id, restart, torch.device("cuda"), args.phase)
+    pipeline(args.output_dir, execution.job_id, execution.attempt, torch.device("cuda"),
+             args.phase, not args.defer_comparison)
 
 
 if __name__ == "__main__":

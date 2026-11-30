@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 from training.config import load_config
+from training.execution import Execution
+from training.checkpoint_storage import resume_checkpoint
 
 
 def checkpoint_progress(checkpoint):
@@ -37,9 +39,15 @@ def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6):
     checkpoint = Path(config.checkpoints.output_dir) / run_id / "final"
     previous_step = 0
     command = [sys.executable, "-m", "training.train", "--config", str(config_path)]
-    if checkpoint.exists():
-        previous_step = checkpoint_progress(checkpoint)["progress"]["step"]
-        command.extend(["--resume", str(checkpoint)])
+    if os.environ.get("FWM_EXECUTION_PROVIDER") == "modal":
+        command.extend(["--recovery-every-steps", "32"])
+    sync_directory = os.environ.get("FWM_CHECKPOINT_SYNC_DIR")
+    if sync_directory:
+        command.extend(["--checkpoint-sync-dir", sync_directory])
+    source = resume_checkpoint(checkpoint.parent)
+    if source is not None:
+        previous_step = checkpoint_progress(source)["progress"]["step"]
+        command.extend(["--resume", str(source)])
     elif restart_count:
         raise ValueError("Restarted job has no final checkpoint; refusing a fresh run")
 
@@ -77,8 +85,7 @@ def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6):
         if action == "requeue":
             # Requeue the still-running job: afterok remains blocked on this same ID.
             # Exit nonzero if Slurm rejects it; never turn an incomplete run into success.
-            subprocess.run(["scontrol", "requeue", job_id], check=True, timeout=60)
-            raise SystemExit(75)
+            Execution.current(job_id, restart_count).resume_later(max_allocations)
         return timed_out
     finally:
         signal.signal(signal.SIGUSR1, prior_usr1)
@@ -90,10 +97,8 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
     args = parser.parse_args()
-    job_id = os.environ["SLURM_JOB_ID"]
-    if not job_id.isdigit():
-        raise ValueError("Expected a numeric Slurm job ID")
-    run_segment(args.config, args.run_id, job_id, int(os.environ.get("SLURM_RESTART_COUNT", "0")))
+    execution = Execution.current()
+    run_segment(args.config, args.run_id, execution.job_id, execution.attempt)
 
 
 if __name__ == "__main__":

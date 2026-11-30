@@ -11,12 +11,16 @@ import unittest
 from unittest.mock import patch
 
 from scripts.retrieval_training_segment import finish_segment, run_segment
+from evaluation.storage import file_sha256
 
 
 def save_checkpoint(path, step, reason="signal"):
     path.mkdir(parents=True, exist_ok=True)
     (path / "trainer_state.pt").write_bytes(b"fixture")
-    (path / "training_metadata.json").write_text(json.dumps({"progress": {"step": step}, "reason": reason}))
+    (path / "training_metadata.json").write_text(json.dumps({
+        "progress": {"step": step}, "reason": reason,
+        "files": {"trainer_state.pt": file_sha256(path / "trainer_state.pt")},
+    }))
 
 
 class SegmentTests(unittest.TestCase):

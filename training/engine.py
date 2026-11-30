@@ -342,6 +342,7 @@ def train_loop(
     progress: Progress | None = None,
     evaluate=None,
     boundary=None,
+    on_update=None,
 ) -> Progress:
     """Repeat epochs until max_steps successful updates or an external stop."""
     progress = Progress() if progress is None else progress
@@ -523,6 +524,8 @@ def train_loop(
             group = Accumulation()
             if boundary is not None:
                 boundary.commit()
+            if on_update is not None:
+                on_update(model, progress)
 
             # A requested checkpoint also needs complete validation, even between
             # regular probes (for example the shared first 64 acquisition updates).
@@ -548,7 +551,7 @@ def train_loop(
 
 def train(
     model, train_loader, val_loader, optimizer, scheduler, config, device,
-    log, should_stop, on_validation=None, progress=None, evaluate=None,
+    log, should_stop, on_validation=None, progress=None, evaluate=None, on_update=None,
 ):
     progress = Progress() if progress is None else progress
     boundary = None
@@ -557,7 +560,7 @@ def train(
     try:
         return train_loop(
             model, train_loader, val_loader, optimizer, scheduler, config, device,
-            log, should_stop, on_validation, progress, evaluate, boundary,
+            log, should_stop, on_validation, progress, evaluate, boundary, on_update,
         )
     finally:
         optimizer.zero_grad()

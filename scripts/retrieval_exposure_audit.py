@@ -4,7 +4,6 @@ import argparse
 from collections import Counter
 import gc
 import json
-import os
 from pathlib import Path
 import signal
 import subprocess
@@ -24,6 +23,7 @@ from evaluation.taal.prefix_store import checkpoint_fingerprint
 from scripts.retrieval_acquisition import validate_checkpoint
 from training.engine import precision_context
 from training.train import configure_trainable_parameters
+from training.execution import Execution
 from utils.seed import seed_everything
 
 
@@ -57,13 +57,7 @@ class Allocation:
             return
         if not self.timed_out:
             raise RuntimeError("Incomplete audit without allocation warning")
-        if int(os.environ.get("SLURM_RESTART_COUNT", "0")) >= self.max_allocations - 1:
-            raise RuntimeError(f"{self.max_allocations} allocations exhausted; inspect partial diagnostics")
-        job_id = os.environ["SLURM_JOB_ID"]
-        if not job_id.isdigit():
-            raise ValueError("Expected numeric Slurm ID")
-        subprocess.run(["scontrol", "requeue", job_id], check=True, timeout=60)
-        raise SystemExit(75)
+        Execution.current().resume_later(self.max_allocations)
 
 
 def checked_rows(name):

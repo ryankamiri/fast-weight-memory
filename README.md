@@ -85,6 +85,66 @@ Each recipe configures the base model, memory geometry, dataset, loss,
 optimization, validation ablations, checkpointing, and experiment tracking.
 Checkpoints are written to `checkpoints/<wandb-run-id>/{best,final}`.
 
+### Modal execution
+
+Explorer continues to use the launchers under `training/sbatch/`. Modal runs
+the same trainer and evaluation code on one A100 40 GB per active stage, with
+2 physical CPUs and 32 GiB host RAM. Install the optional client and authenticate:
+
+```bash
+uv sync --frozen --group cloud
+uv run --group cloud modal token new
+uv run --group cloud python -m scripts.modal_setup --wandb
+```
+
+Setup uploads the existing `data/single_fact` bundle, verifies its hashes, and
+creates dataset, artifact, and model-cache volumes. It starts no compute.
+`--wandb` creates a named Modal secret from the local W&B login; credentials
+and generated data are excluded from the source image.
+
+Once billing is enabled, run the existing single-fact pipeline:
+
+```bash
+uv run --group cloud modal run --detach -m scripts.modal_training \
+  --run-name single-fact-modal-run1 --suite single-fact \
+  --hours 4 --attempts 2 --launch
+```
+
+Use `--suite fp32` for matched FP32 acquisition followed by its precision audit.
+Omit `--detach` to stay attached; closing an attached client can terminate its
+run. With `--detach`, the cloud coordinator owns the dependent stages, so the
+laptop can disconnect after the coordinator starts. Omitting `--launch` prints
+the plan without invoking the workers, though Modal still initializes the app.
+
+Modal training saves a complete recovery checkpoint every 32 optimizer updates,
+including optimizer, scheduler, RNG and data position. A restarted worker resumes
+the newest valid snapshot; at most 31 unsaved updates may be repeated. Attempts
+are capped, ordinary training errors stop the run, and partial training cannot
+release dependent evaluations. Traces, predictions, logs and checkpoints persist
+in `taal-runs`; input versions and code hashes are recorded. The example allows
+up to 32 GPU-hours across four stages and their retries, plus startup/shutdown
+overhead. This is a runtime bound, not a dollar spending limit.
+
+Attached/detached restart checks use a separate CPU-only function:
+
+```bash
+uv run --group cloud modal run -m scripts.modal_lifecycle_check --name attached-check
+uv run --group cloud modal run --detach -m scripts.modal_lifecycle_check \
+  --name detached-check --seconds 45
+```
+
+The check deliberately fails after saving step 3 and must resume at step 4.
+This tests durable restart behavior, not an actual provider preemption event.
+Receipts are saved under `taal-runs:/lifecycle-checks/`. Use a new descriptive
+name for a new run; an existing name belongs to its original inputs and calls.
+
+Download a completed run without allocating compute:
+
+```bash
+uv run --group cloud modal volume get taal-runs /output/single-fact-modal-run1 output/
+uv run --group cloud modal volume get taal-runs /checkpoints/single-fact-modal-run1-acquisition checkpoints/
+```
+
 ## Datasets
 
 The two training datasets answer different research questions:

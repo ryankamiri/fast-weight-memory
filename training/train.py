@@ -184,8 +184,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="training/configs/ttcd/qwen3_0_6b.yaml")
     parser.add_argument("--resume", type=Path, help="Trusted local full training checkpoint")
+    parser.add_argument("--recovery-every-steps", type=int, default=0)
+    parser.add_argument("--checkpoint-sync-dir", type=Path)
     args = parser.parse_args()
     config = load_config(args.config)
+    if args.recovery_every_steps < 0:
+        raise ValueError("Recovery checkpoint interval must be nonnegative")
+    if args.recovery_every_steps and not config.checkpoints.save_training_state:
+        raise ValueError("Recovery checkpoints require complete trainer state")
     if args.resume is not None:
         if not config.checkpoints.save_training_state:
             raise ValueError("Resume requires full checkpoint support")
@@ -269,7 +275,8 @@ def main():
         training_state = None
         if config.checkpoints.save_training_state:
             training_state = TrainingState(optimizer, scheduler, train_loader)
-        checkpoints = ModelCheckpoints(config, checkpoint_run_id, training_state)
+        checkpoints = ModelCheckpoints(config, checkpoint_run_id, training_state,
+                                      sync_directory=args.checkpoint_sync_dir)
         print(f"Checkpoint directory: {checkpoints.directory}", flush=True)
         progress = Progress()
         evaluate = None
@@ -291,10 +298,17 @@ def main():
                 print(f"Validation target reached at optimizer step {progress.step}.", flush=True)
                 stop.set()
 
+        def on_update(model, progress):
+            if args.recovery_every_steps and progress.step % args.recovery_every_steps == 0:
+                checkpoints.save(model, progress, "recovery", reason="periodic recovery")
+
         try:
+            if args.recovery_every_steps and args.resume is None:
+                checkpoints.save(model, progress, "recovery", reason="initial recovery")
             train(
                 model, train_loader, val_loader, optimizer, scheduler, config, device, log,
                 stop.is_set, on_validation=on_validation, progress=progress, evaluate=evaluate,
+                on_update=on_update,
             )
             reason = "signal" if stop.is_set() else "completed"
         except BaseException:

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
 import signal
 
@@ -18,6 +17,7 @@ from scripts.single_fact import ROOT, audit_checkpoint
 from scripts.single_fact_preflight import check_inputs, check_precision_recipe
 from scripts.single_fact_scoring import predicted_label
 from training.config import load_config
+from training.execution import Execution, allocation_metadata
 from utils.seed import seed_everything
 
 
@@ -74,10 +74,10 @@ def pipeline(output, phase, job_id, restart, device):
     ensure_manifest(output / "match.json", match)
     ensure_manifest(output / "dataset.json", {"sha256": file_sha256(ROOT / "manifest.json")})
     job_output = output / "jobs" / phase
-    ensure_manifest(job_output / "job.json", {
+    ensure_manifest(job_output / "job.json", allocation_metadata({
         "job_id": job_id, "phase": phase, "max_allocations": budget,
         "allocation_hours": 2, "save_traces": True,
-    })
+    }))
 
     run_id = f"{output.name}-acquisition"
     checkpoint = Path(config.checkpoints.output_dir) / run_id / "final"
@@ -132,13 +132,12 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--phase", choices=PHASE_ALLOCATIONS, required=True)
     args = parser.parse_args()
-    job_id = os.environ["SLURM_JOB_ID"]
-    restart = int(os.environ.get("SLURM_RESTART_COUNT", "0"))
-    if not job_id.isdigit() or not torch.cuda.is_available():
-        raise ValueError("Expected a CUDA Slurm allocation")
+    execution = Execution.current()
+    if not torch.cuda.is_available():
+        raise ValueError("Expected a CUDA allocation")
 
     seed_everything(42)
-    pipeline(args.output_dir, args.phase, job_id, restart, torch.device("cuda"))
+    pipeline(args.output_dir, args.phase, execution.job_id, execution.attempt, torch.device("cuda"))
 
 
 if __name__ == "__main__":

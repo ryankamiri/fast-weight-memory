@@ -5,17 +5,20 @@ import json
 import math
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 
 import torch
 
 from evaluation.storage import file_sha256
+from training.checkpoint_storage import recover_replacement
 
 
 class ModelCheckpoints:
-    def __init__(self, config, run_id, training_state=None, tokenizer=None):
+    def __init__(self, config, run_id, training_state=None, tokenizer=None, sync_directory=None):
         self.tokenizer = tokenizer
         self.training_state = training_state
+        self.sync_directory = sync_directory
         self.config = config
         self.directory = Path(config.checkpoints.output_dir) / run_id
         self.best_metric_value: float | None = None
@@ -24,6 +27,8 @@ class ModelCheckpoints:
     def save(self, model, progress, name, val_loss=None, selection_value=None, reason=None):
         self.directory.mkdir(parents=True, exist_ok=True)
         target = self.directory / name
+        if self.config.checkpoints.save_training_state:
+            recover_replacement(target)
         temporary = Path(tempfile.mkdtemp(prefix=f".{name}-", dir=self.directory))
         backup = self.directory / f".{name}-previous"
         
@@ -58,8 +63,11 @@ class ModelCheckpoints:
                 target.rename(backup)
             try:
                 temporary.rename(target)
+                if self.sync_directory is not None:
+                    # On Modal Volume v2, sync persists the snapshot beyond this container.
+                    subprocess.run(["sync", str(self.sync_directory)], check=True)
             except BaseException:
-                if backup.exists():
+                if backup.exists() and not target.exists():
                     backup.rename(target)
                 raise
             if backup.exists():
