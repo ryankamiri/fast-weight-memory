@@ -245,7 +245,7 @@ def replay_block(adapter, block, snapshot_path=None):
     persistent = adapter.config.num_persistent_tokens if block.kwargs.get("prepend_memory_tokens", True) else 0
     cursor = -persistent
 
-    def process(state, queries, keys, values, inputs, mask, output_dtype):
+    def process(state, queries, keys, values, inputs, mask, output_dtype, controls=None):
         nonlocal cursor
         mode.position = block.start + cursor if cursor >= 0 else None
         mode.internal_index = cursor + persistent if cursor < 0 else None
@@ -273,6 +273,7 @@ def replay_block(adapter, block, snapshot_path=None):
 
     failure = None
     with ExitStack() as stack:
+        stack.enter_context(patch.object(memory, "precompute_controls", False))
         stack.enter_context(patch.object(memory, "_process_chunk", process))
         stack.enter_context(patch.object(memory, "trace_observer", None))
         stack.enter_context(patch.object(adapter, "trace_observer", None))

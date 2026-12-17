@@ -15,6 +15,7 @@ from evaluation.storage import file_sha256
 from training.engine import precision_context, validate
 from training.config import CausalLMLossConfig
 from training.resume import restore_rng, rng_state
+from training.taal_timing import training_timing
 
 
 def select_probe_families(rows, count):
@@ -67,18 +68,26 @@ class RetrievalValidation:
         self.examples = {}
         self.benchmark = ControlledBenchmark()
         for split, rows in splits.items():
+            if split == "train" and not config.validation.include_train_probe:
+                continue
             for row in rows:
                 ids = tokenizer.encode(row["prompt"], add_special_tokens=False)
-                answer = tokenizer.encode(" " + row["answer"], add_special_tokens=False)
+                answer_text = row.get("supervised_answer_text", " " + row["answer"])
+                answer = tokenizer.encode(answer_text, add_special_tokens=False)
                 if ids != row["prompt_input_ids"] or row["input_ids"] != ids + answer + [tokenizer.eos_token_id]:
                     raise ValueError("Dataset tokens differ from prompt/answer rendering")
 
-            selected = select_probe_families(rows, config.validation.probe_families)
+            count = config.validation.probe_families
+            if split == "train" and config.validation.train_probe_families is not None:
+                count = config.validation.train_probe_families
+            selected = select_probe_families(rows, count)
             self.rows[split] = selected
             self.examples[split] = [self.benchmark.prepare(row, tokenizer) for row in selected]
         self.identity = {"manifest_sha256": file_sha256(Path(config.data.manifest_path))}
 
     def __call__(self, model, progress, should_stop):
+        if should_stop():
+            return None
         before_rng = rng_state()
         was_training = model.training
         device = next(model.parameters()).device
@@ -86,16 +95,27 @@ class RetrievalValidation:
         try:
             fingerprint = trainable_fingerprint(model)
             for split, rows in self.rows.items():
-                batches = [CausalLMCollator()([row]) for row in rows]
-                losses = validate(model, batches, device, should_stop, [1.0], CausalLMLossConfig())
-                if losses is None:
-                    return None
+                timing_path = self.directory / "probe-timings.jsonl"
+                if self.config.validation.include_likelihood_probe:
+                    batches = [CausalLMCollator()([row]) for row in rows]
+                    with training_timing({
+                        "kind": "probe_likelihood", "step": progress.step, "split": split,
+                        "questions": len(rows), "physical_B": 1,
+                    }, timing_path) as likelihood_timing:
+                        losses = validate(model, batches, device, should_stop, [1.0], CausalLMLossConfig())
+                        if device.type == "cuda":
+                            torch.cuda.synchronize(device)
+                        if losses is None:
+                            likelihood_timing["status"] = "interrupted"
+                    if losses is None:
+                        return None
 
-                metrics[f"{split}/probe_answer_nll"] = losses["val/loss"]
-                metrics[f"{split}/probe_answer_perplexity"] = losses["val/perplexity"]
-                if split == "val":
-                    metrics["val/loss"] = losses["val/loss"]
-                    metrics["val/records"] = len(rows)
+                    metrics[f"timing/{split}_probe_likelihood_wall_s"] = likelihood_timing["wall_s"]
+                    metrics[f"{split}/probe_answer_and_eos_nll"] = losses["val/loss"]
+                    metrics[f"{split}/probe_answer_and_eos_perplexity"] = losses["val/perplexity"]
+                    if split == "val":
+                        metrics["val/loss"] = losses["val/loss"]
+                        metrics["val/records"] = len(rows)
                 output = self.directory / "probes" / f"step-{progress.step}" / split
                 backend = QwenBackend(
                     model, self.tokenizer,
@@ -112,15 +132,25 @@ class RetrievalValidation:
                         "eos_token_id": self.tokenizer.eos_token_id,
                     },
                 )
-                with precision_context(device, self.config.model.execution_precision):
+                # This includes trace export, validation, and scoring. Prediction.seconds
+                # separately measures synchronized generation with recorder hooks only.
+                with training_timing({
+                    "kind": "probe_generation_export_scoring", "step": progress.step,
+                    "split": split, "questions": len(rows), "save_traces": self.config.training.save_traces,
+                }, timing_path) as generation_timing, precision_context(device, self.config.model.execution_precision):
                     summary = run(
                         backend, self.benchmark, self.examples[split], output,
                         self.identity | {"split": split}, self.config.training.seed,
                         self.config.training.save_traces, should_stop=should_stop,
                     )
+                    if device.type == "cuda":
+                        torch.cuda.synchronize(device)
+                    if summary is None:
+                        generation_timing["status"] = "interrupted"
                 if summary is None:
                     return None
 
+                metrics[f"timing/{split}_probe_generation_export_scoring_wall_s"] = generation_timing["wall_s"]
                 metrics[f"{split}/probe_greedy_accuracy"] = summary["metrics"]["exact_match"]
                 metrics[f"{split}/probe_group_all_correct"] = summary["group_all_correct"]
                 metrics[f"{split}/probe_questions"] = summary["examples"]

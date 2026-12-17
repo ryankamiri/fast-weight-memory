@@ -30,6 +30,15 @@ class ChunkGradientResult:
     token_gradients: dict[str, Float32[torch.Tensor, "B C ..."]] | None = None
 
 
+@dataclass
+class TokenUpdateControls:
+    """C1 update coefficients computed from a token, independent of fast weights."""
+
+    write_strength: Float32[torch.Tensor, "B 1"]
+    forget: Float32[torch.Tensor, "B 1 1"]
+    momentum_retention: Float32[torch.Tensor, "B 1 1"]
+
+
 def clip_write_gradient(result: ChunkGradientResult, maximum: float) -> ChunkGradientResult:
     """Bound the fresh Titans write per session; retain its outer training graph."""
     squared_norms = []
@@ -169,6 +178,8 @@ class NeuralMemory(nn.Module):
         self.trace_observer = None
         # Scoped evaluation ablations can freeze weights/momentum while preserving reads.
         self.updates_enabled = True
+        # Execution-only candidate; enable explicitly after numerical/throughput checks.
+        self.precompute_controls = False
         self.momentum_enabled = True
         self.forgetting_enabled = True
         # Set only for an explicitly timed microbatch; no training-state effect.
@@ -397,8 +408,11 @@ class NeuralMemory(nn.Module):
         keys: Float32[torch.Tensor, "B C D"],
         values: Float32[torch.Tensor, "B C D"],
         write_mask: Bool[torch.Tensor, "B C"],
+        controls: TokenUpdateControls | None = None,
     ) -> NeuralMemoryState:
         B, C, _ = keys.shape
+        if controls is not None and (self.config.chunk_size != 1 or C != 1 or state.pending_count):
+            raise ValueError("Precomputed token controls require C1 with no pending chunk")
         if self.training and (not self.momentum_enabled or not self.forgetting_enabled):
             raise ValueError("Memory transition ablations require evaluation mode")
         if not self.updates_enabled:
@@ -420,12 +434,12 @@ class NeuralMemory(nn.Module):
 
         # The C tokens contribute one weighted loss and therefore one gradient
         # at the committed chunk-start weights, matching the reference code.
-        write_strength: Float32[torch.Tensor, "B C"] = (
-            self.write_strength_projection(inputs)
-            .sigmoid()
-            .reshape(B, C)
-            .float()
-        )
+        if controls is None:
+            write_strength: Float32[torch.Tensor, "B C"] = (
+                self.write_strength_projection(inputs).sigmoid().reshape(B, C).float()
+            )
+        else:
+            write_strength = controls.write_strength
         # A masked token can still read memory, but contributes no write loss.
         write_strength = torch.where(write_mask, write_strength, 0.0)
         if timer is not None:
@@ -438,7 +452,7 @@ class NeuralMemory(nn.Module):
             write_strength,
             trace_tokens=self.trace_observer is not None,
         )
-        if self.config.max_write_grad_norm is not None:
+        if self.config.max_write_grad_norm is not None and self.config.chunk_size == 1:
             gradient_result = clip_write_gradient(gradient_result, self.config.max_write_grad_norm)
         chunk_gradient = gradient_result.chunk_gradients
         token_gradients = gradient_result.token_gradients
@@ -487,18 +501,32 @@ class NeuralMemory(nn.Module):
                 )
             return result
 
+        if self.config.max_write_grad_norm is not None and self.config.chunk_size > 1:
+            # G = sum_t theta_t * grad ell(M_chunk_start; k_t, v_t).
+            # Clip G once at commit, after accumulating any earlier calls.
+            # Clipping each fragment would make prefill and decoding disagree.
+            # Token traces retain raw proposed contributions; the committed
+            # state delta includes this joint clip, momentum and forgetting.
+            chunk_gradient = clip_write_gradient(
+                ChunkGradientResult(chunk_gradient), self.config.max_write_grad_norm
+            ).chunk_gradients
+
         # Summarize the completed chunk only to choose its forget/momentum controls;
         # the keys, values, and accumulated gradient determine what memory stores.
         tic = perf_counter() if timer is not None else 0.0
-        chunk_input: Float[torch.Tensor, "B D"] = (
-            input_sum / self.config.chunk_size
-        ).to(self.forget_projection.weight.dtype)
-        forget: Float32[torch.Tensor, "B 1 1"] = (
-            self.forget_projection(chunk_input).sigmoid().reshape(B, 1, 1).float()
-        )
-        momentum_retention: Float32[torch.Tensor, "B 1 1"] = (
-            self.momentum_projection(chunk_input).sigmoid().reshape(B, 1, 1).float()
-        )
+        if controls is None:
+            chunk_input: Float[torch.Tensor, "B D"] = (
+                input_sum / self.config.chunk_size
+            ).to(self.forget_projection.weight.dtype)
+            forget: Float32[torch.Tensor, "B 1 1"] = (
+                self.forget_projection(chunk_input).sigmoid().reshape(B, 1, 1).float()
+            )
+            momentum_retention: Float32[torch.Tensor, "B 1 1"] = (
+                self.momentum_projection(chunk_input).sigmoid().reshape(B, 1, 1).float()
+            )
+        else:
+            forget = controls.forget
+            momentum_retention = controls.momentum_retention
         # Evaluation interventions remove one term of the recurrence, not its
         # learned parameters. Fresh gradients and other transitions remain on.
         if not self.forgetting_enabled:
@@ -563,6 +591,7 @@ class NeuralMemory(nn.Module):
         inputs: Float[torch.Tensor, "B C D"],
         write_mask: Bool[torch.Tensor, "B C"],
         output_dtype: torch.dtype,
+        controls: TokenUpdateControls | None = None,
     ) -> tuple[Float[torch.Tensor, "B C D"], NeuralMemoryState]:
         _, C, _ = queries.shape
         # _update returns a new state, so this remains the pre-update snapshot.
@@ -570,7 +599,10 @@ class NeuralMemory(nn.Module):
         reaches_chunk_boundary = (
             state.pending_count + C == self.config.chunk_size
         )
-        state = self._update(state, inputs, keys, values, write_mask)
+        if controls is None:
+            state = self._update(state, inputs, keys, values, write_mask)
+        else:
+            state = self._update(state, inputs, keys, values, write_mask, controls)
 
         read_requests = []
         if reaches_chunk_boundary:
@@ -713,8 +745,34 @@ class NeuralMemory(nn.Module):
             if timer is not None:
                 timer("chunk_views_and_casts", perf_counter() - tic)
 
+            token_controls: list[TokenUpdateControls] | None = None
+            if C == 1 and self.updates_enabled and self.precompute_controls:
+                # theta_t, alpha_t and eta_t depend on x_t, not M_{t-1}. Compute
+                # their projections together across tokens; writes remain sequential.
+                # Token-local diagnostic contexts explicitly disable this execution path.
+                tic = perf_counter() if timer is not None else 0.0
+                write_strength: Float32[torch.Tensor, "B S 1"] = (
+                    self.write_strength_projection(inputs).sigmoid().float()
+                )
+                control_inputs: Float[torch.Tensor, "B S D"] = inputs.to(self.forget_projection.weight.dtype)
+                forget: Float32[torch.Tensor, "B S 1"] = (
+                    self.forget_projection(control_inputs).sigmoid().float()
+                )
+                momentum_retention: Float32[torch.Tensor, "B S 1"] = (
+                    self.momentum_projection(control_inputs).sigmoid().float()
+                )
+                token_controls = [
+                    TokenUpdateControls(strength, alpha.unsqueeze(-1), eta.unsqueeze(-1))
+                    for strength, alpha, eta in zip(
+                        write_strength.unbind(1), forget.unbind(1), momentum_retention.unbind(1)
+                    )
+                ]
+                if timer is not None:
+                    timer("sequence_update_controls", perf_counter() - tic)
+
             for chunk_index in range(N):
                 tic = perf_counter() if timer is not None else 0.0
+                controls = None if token_controls is None else token_controls[chunk_index]
                 output, state = self._process_chunk(
                     state,
                     query_parts[chunk_index],
@@ -723,6 +781,7 @@ class NeuralMemory(nn.Module):
                     input_parts[chunk_index],
                     write_mask_parts[chunk_index],
                     inputs.dtype,
+                    controls=controls,
                 )
                 if timer is not None:
                     timer("token_loop_dispatch_total", perf_counter() - tic)

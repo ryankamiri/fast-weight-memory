@@ -158,6 +158,10 @@ def main():
             print(json.dumps(rescore(benchmark, examples, output), indent=2))
         return
 
+    if type(settings.get("generation_batch_size", 1)) is not int or settings.get(
+        "generation_batch_size", 1
+    ) not in (1, 4):
+        raise ValueError("generation_batch_size must be 1 or 4")
     if type(settings.get("save_traces", True)) is not bool:
         raise ValueError("save_traces must be boolean")
 
@@ -257,7 +261,9 @@ def main():
 
     device = torch.device(model_settings.get("device", "cuda"))
     autocast_dtype = model_settings.get("autocast_dtype")
-    if autocast_dtype is not None and (autocast_dtype != "bfloat16" or device.type != "cuda"):
+    if autocast_dtype is not None and (
+        autocast_dtype != "bfloat16" or device.type != "cuda"
+    ):
         raise ValueError("Optional autocast_dtype supports CUDA bfloat16 only")
     seed = settings.get("seed", 42)
     seed_everything(seed)
@@ -310,6 +316,7 @@ def main():
             seed=seed,
             save_traces=settings.get("save_traces", True),
             required_capabilities=settings.get("required_capabilities", []),
+            generation_batch_size=settings.get("generation_batch_size", 1),
         )
     print(json.dumps(summary, indent=2))
 

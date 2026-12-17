@@ -105,11 +105,15 @@ def baseline_config(base, window):
     })
 
 
-def load_baseline(name, device, output, parity_row=None):
+def load_baseline(name, device, output, parity_row=None, precision="bf16"):
+    if name not in ("u_full", "u_sw128") or precision not in ("bf16", "fp32"):
+        raise ValueError("Expected a named untouched baseline and supported precision")
+
     settings = load_config(recipe_path("r3")).model
     base = Qwen3Config.from_pretrained(settings.model_id, revision=settings.revision)
     window = 4096 if name == "u_full" else 128
     config = baseline_config(base, window)
+    config.execution_precision = precision
     model, loading = TTCDQwen3ForCausalLM.from_pretrained(
         settings.model_id, revision=settings.revision, config=config,
         dtype=torch.float32, attn_implementation="sdpa", output_loading_info=True,
@@ -121,7 +125,7 @@ def load_baseline(name, device, output, parity_row=None):
     tokenizer = AutoTokenizer.from_pretrained(settings.model_id, revision=settings.revision)
     provenance = {"checkpoint": settings.model_id, "revision": settings.revision,
                   "tokenizer": settings.model_id, "tokenizer_sha256": tokenizer_fingerprint(tokenizer),
-                  "source_sha256": source_fingerprint(), "precision": "bf16", "attention_window": window,
+                  "source_sha256": source_fingerprint(), "precision": precision, "attention_window": window,
                   "trainable_parameters": 0, "fast_weight_layers": []}
     if name == "u_full":
         # Compare actual pretrained weights through original HF Qwen and our wrapper.

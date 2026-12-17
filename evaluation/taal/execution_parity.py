@@ -11,7 +11,7 @@ from evaluation.shared.retrieval_diagnostics import answer_loss, compare_logits
 from evaluation.taal.numerical_diagnostic import cpu_payload
 
 
-PATHS = ("full_eval", "full_train", "full_cache", "blocked", "blocked_alternate")
+PATHS = ("full_eval", "full_train", "full_cache", "blocked", "blocked_alternate", "full_prompt_then_decode")
 
 
 
@@ -148,7 +148,7 @@ def execute_path(model, row, path, precision, read_scale=1.0, record=True) -> Ex
     try:
         with gradient_mode, execution_precision(device, precision) as settings, recording:
             fused_loss = None
-            if path.startswith("full"):
+            if path in ("full_eval", "full_train", "full_cache"):
                 labels = torch.tensor([row["labels"]], device=device) if training else None
                 output = model(ids, labels=labels, use_cache=path == "full_cache",
                                logits_to_keep=len(answer) + 1, memory_read_scale=read_scale)
@@ -159,8 +159,14 @@ def execute_path(model, row, path, precision, read_scale=1.0, record=True) -> Ex
                 block_size = model.config.working_memory_size
                 if path == "blocked_alternate":
                     block_size = min(37, max(1, block_size - 1))
-                output = model.prefill(ids[:, :prompt_length], execution_block_size=block_size,
-                                       memory_read_scale=read_scale)
+                if path == "full_prompt_then_decode":
+                    # Keep the same sliding attention mask and bounded returned KV;
+                    # only prompt execution shape changes, not the attention window.
+                    output = model(ids[:, :prompt_length], use_cache=True, logits_to_keep=1,
+                                   memory_read_scale=read_scale)
+                else:
+                    output = model.prefill(ids[:, :prompt_length], execution_block_size=block_size,
+                                           memory_read_scale=read_scale)
                 predictions = []
                 for token in answer:
                     predictions.append(output.logits[0, -1].detach().float().cpu().clone())

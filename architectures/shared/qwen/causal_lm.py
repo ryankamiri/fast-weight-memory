@@ -39,8 +39,28 @@ def causal_lm_loss(
     labels: Int[torch.Tensor, "B S"],
     eos_token_id: int | None = None,
     eos_weight: float = 1.0,
+    loss_reduction: str = "token_mean",
 ) -> Float[torch.Tensor, ""]:
     """Compute next-token loss without materializing full CUDA logits."""
+    if loss_reduction not in ("token_mean", "example_mean"):
+        raise ValueError("loss_reduction must be token_mean or example_mean")
+    if loss_reduction == "example_mean":
+        # A real minibatch should match averaging independent B=1 objectives.
+        # Answers have different token counts, so a global token mean would
+        # give longer answers more weight. Keep each example's existing EOS
+        # denominator and average only after computing its complete loss.
+        B, S = labels.shape
+        by_example = hidden_states.reshape(B, S - 1, hidden_states.shape[-1])
+        losses = []
+        for index in range(B):
+            example_labels = labels[index:index + 1]
+            if not bool((example_labels[:, 1:] != -100).any()):
+                raise ValueError("example_mean requires supervised next tokens in every example")
+            losses.append(causal_lm_loss(
+                lm_head, by_example[index], example_labels, eos_token_id, eos_weight,
+            ))
+        return torch.stack(losses).mean()
+
     # N = B * (S - 1): every next-token prediction flattened across batch and sequence.
     targets: Int[torch.Tensor, "N"] = labels[:, 1:].reshape(-1).to(
         hidden_states.device
@@ -107,6 +127,7 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
         labels: Int[torch.Tensor, "B S"] | None,
         logits_to_keep: int,
         eos_loss_weight: float = 1.0,
+        loss_reduction: str = "token_mean",
     ) -> tuple[
         Float[torch.Tensor, ""] | None,
         Float[torch.Tensor, "B S_logits vocab_size"] | None,
@@ -117,7 +138,10 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
             flattened: Float[torch.Tensor, "N D_model"] = (
                 hidden_states[:, :-1].reshape(-1, self.config.hidden_size)
             )
-            loss = causal_lm_loss(self.lm_head, flattened, labels, self.config.eos_token_id, eos_loss_weight)
+            loss = causal_lm_loss(
+                self.lm_head, flattened, labels, self.config.eos_token_id,
+                eos_loss_weight, loss_reduction,
+            )
 
         logits = None
         if labels is None or logits_to_keep > 0:

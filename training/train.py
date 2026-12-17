@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 from threading import Event
+import time
 
 from huggingface_hub import HfApi
 import torch
@@ -16,6 +17,7 @@ from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from data.dataloader import create_dataloader
+from evaluation.storage import append_result
 from utils.seed import seed_everything
 from .config import CausalLMDataConfig, TaalModelConfig, TrainingConfig, TTCDModelConfig, load_config
 from .engine import Progress, build_scheduler, train
@@ -39,7 +41,7 @@ def verify_loading(model, loading_info):
                     allowed_missing.add(f"model.layers.{index}.mlp.{suffix}")
     elif isinstance(model.config, TaalQwen3Config):
         allowed_missing = {
-            name for name, _ in model.named_parameters() if ".taal." in name
+            name for name, _ in model.named_parameters() if ".taal." in name or ".lora_" in name
         }
     else:
         raise TypeError(f"Unsupported model type: {type(model).__name__}")
@@ -114,16 +116,31 @@ def load_initial_checkpoint(config: TrainingConfig, source=None):
     if not source.is_dir():
         raise FileNotFoundError(source)
     saved = TaalQwen3Config.from_pretrained(source, local_files_only=True)
+    add_lora = saved.lora_rank == 0 and config.model.lora_rank > 0
+    if add_lora and config.training.trainable_parameters != "taal_lora":
+        raise ValueError("Adding LoRA requires the explicit taal_lora training scope")
     for name, value in asdict(config.model).items():
         if name in ("model_id", "revision", "memory_max_write_grad_norm"):
+            continue
+        if add_lora and name in ("lora_rank", "lora_alpha"):
             continue
         if getattr(saved, name) != value:
             raise ValueError(f"Checkpoint initialization changes {name}: {getattr(saved, name)!r} -> {value!r}")
     saved.memory_max_write_grad_norm = config.model.memory_max_write_grad_norm
+    if add_lora:
+        saved.lora_rank = config.model.lora_rank
+        saved.lora_alpha = config.model.lora_alpha
     model, loading = TaalQwen3ForCausalLM.from_pretrained(
         source, config=saved, dtype=torch.float32, attn_implementation="sdpa",
         output_loading_info=True, local_files_only=True,
     )
+    if add_lora:
+        expected = {name for name, _ in model.named_parameters() if name.endswith(("lora_A", "lora_B"))}
+        if set(loading.get("missing_keys", [])) != expected:
+            raise ValueError("Warm LoRA load did not have exactly the new adapter keys missing")
+        if any(torch.count_nonzero(p) for name, p in model.named_parameters() if name.endswith("lora_B")):
+            raise ValueError("Warm LoRA must start with zero output")
+        loading = dict(loading, missing_keys=[])
     errors = {name: loading.get(name) for name in (
         "missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs",
     ) if loading.get(name)}
@@ -153,14 +170,16 @@ def configure_trainable_parameters(model, scope: str):
                 elif isinstance(value, torch.nn.Module):
                     for parameter in value.parameters():
                         parameter.requires_grad_(True)
-    elif scope == "taal_only":
+    elif scope in ("taal_only", "taal_lora"):
         for parameter in model.parameters():
             parameter.requires_grad_(False)
         for name, parameter in model.named_parameters():
-            if ".taal." in name:
+            if ".taal." in name or (scope == "taal_lora" and ".lora_" in name):
                 parameter.requires_grad_(True)
     else:
         raise ValueError(f"Unsupported trainable parameter scope: {scope}")
+    if scope == "taal_lora" and not any(".lora_" in name for name, _ in model.named_parameters()):
+        raise ValueError("taal_lora training requires a positive lora_rank")
     parameters = [parameter for parameter in model.parameters() if parameter.requires_grad]
     if not parameters:
         raise ValueError("No trainable parameters remain after applying the parameter scope")
@@ -181,16 +200,33 @@ def initialize_taal_gates(model, effective_gate: float | None) -> None:
 
 
 def main():
+    wandb_mode = os.environ.get("WANDB_MODE", "online")
+    if wandb_mode not in ("online", "offline", "disabled"):
+        raise ValueError("WANDB_MODE must be online, offline, or disabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="training/configs/ttcd/qwen3_0_6b.yaml")
     parser.add_argument("--resume", type=Path, help="Trusted local full training checkpoint")
     parser.add_argument("--recovery-every-steps", type=int, default=0)
+    parser.add_argument("--recovery-every-seconds", type=float, default=0)
+    parser.add_argument("--checkpoint-retention", choices=("snapshots", "rolling"), default="snapshots")
     parser.add_argument("--checkpoint-sync-dir", type=Path)
+    parser.add_argument("--checkpoint-modal-volume", help="Commit complete checkpoints to this mounted Modal Volume")
+    parser.add_argument("--probe-policy", choices=("recipe", "end-only"), default="recipe",
+                        help="Suppress periodic probes without changing the resumable recipe; final eval follows eval_at_end")
+    parser.add_argument("--stop-after-step", type=int, help="Pause after a retained checkpoint without changing the recipe or LR schedule")
     args = parser.parse_args()
     config = load_config(args.config)
-    if args.recovery_every_steps < 0:
-        raise ValueError("Recovery checkpoint interval must be nonnegative")
-    if args.recovery_every_steps and not config.checkpoints.save_training_state:
+    if args.checkpoint_retention == "rolling" and args.recovery_every_steps == 0:
+        args.recovery_every_steps = 50
+    if args.stop_after_step is not None:
+        if args.probe_policy != "recipe":
+            raise ValueError("Segment boundary requires its recipe validation")
+        if not 1 <= args.stop_after_step <= config.training.max_steps or args.stop_after_step not in config.checkpoints.save_steps:
+            raise ValueError("Segment stop must name a retained checkpoint within max_steps")
+
+    if args.recovery_every_steps < 0 or not math.isfinite(args.recovery_every_seconds) or args.recovery_every_seconds < 0:
+        raise ValueError("Recovery checkpoint intervals must be finite and nonnegative")
+    if (args.recovery_every_steps or args.recovery_every_seconds or args.checkpoint_modal_volume) and not config.checkpoints.save_training_state:
         raise ValueError("Recovery checkpoints require complete trainer state")
     if args.resume is not None:
         if not config.checkpoints.save_training_state:
@@ -259,7 +295,7 @@ def main():
 
     print(f"Training on {torch.cuda.get_device_name(device)} for up to {config.training.max_steps} optimizer updates.", flush=True)
     
-    with wandb.init(**asdict(config.wandb), config=config.to_dict(), mode="online") as run:
+    with wandb.init(**asdict(config.wandb), config=config.to_dict(), mode=wandb_mode) as run:
         # Install after W&B initialization so its setup cannot replace our
         # pre-walltime stop handler.
         signal.signal(signal.SIGINT, request_stop)
@@ -270,13 +306,24 @@ def main():
         def log(metrics):
             run.log(metrics)
             print(" | ".join(f"{key}={value:.6g}" for key, value in metrics.items()), flush=True)
+            metrics_path = os.environ.get("FWM_TRAINING_METRICS")
+            if metrics_path:
+                path = Path(metrics_path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                record = {"timestamp_unix": time.time(), "metrics": metrics}
+                if hasattr(train_loader.dataset, "state_dict"):
+                    record["data_state"] = train_loader.dataset.state_dict()
+                append_result(path, record)
 
         checkpoint_run_id = os.environ.get("CHECKPOINT_RUN_ID") or run.id
         training_state = None
         if config.checkpoints.save_training_state:
             training_state = TrainingState(optimizer, scheduler, train_loader)
         checkpoints = ModelCheckpoints(config, checkpoint_run_id, training_state,
-                                      sync_directory=args.checkpoint_sync_dir)
+                                      sync_directory=args.checkpoint_sync_dir, retention=args.checkpoint_retention,
+                                      recovery_every_steps=args.recovery_every_steps,
+                                      recovery_every_seconds=args.recovery_every_seconds,
+                                      modal_volume=args.checkpoint_modal_volume)
         print(f"Checkpoint directory: {checkpoints.directory}", flush=True)
         progress = Progress()
         evaluate = None
@@ -286,46 +333,66 @@ def main():
             checkpoints.tokenizer = tokenizer
         if args.resume is not None:
             training_state.restore(args.resume, config, model, progress, checkpoints)
+            if args.stop_after_step is not None and progress.step > args.stop_after_step:
+                raise ValueError("Resume checkpoint has passed the requested segment boundary")
             print(f"Resumed optimizer step {progress.step}, epoch {train_loader.dataset.epoch}, cursor {train_loader.dataset.cursor}.", flush=True)
+        checkpoints.directory.mkdir(parents=True, exist_ok=True)
+        append_result(checkpoints.directory / "execution-policy.jsonl", {
+            "timestamp_unix": time.time(), "probe_policy": args.probe_policy,
+            "resume": str(args.resume) if args.resume is not None else None,
+            "starting_step": progress.step,
+            "recipe_eval_at_end": config.training.eval_at_end,
+            "recipe_eval_every_steps": config.training.eval_every_steps,
+        })
         reason = "exception"
         converged = False
+        segment_complete = False
+        failed = False
 
         def on_validation(model, progress, metrics):
-            nonlocal converged
+            nonlocal converged, segment_complete
             checkpoints.on_validation(model, progress, metrics)
+            if progress.step == args.stop_after_step:
+                segment_complete = True
+                print(f"Epoch audit boundary reached at optimizer step {progress.step}.", flush=True)
+                stop.set()
             if reached_validation_target(metrics, config.training):
                 converged = True
                 print(f"Validation target reached at optimizer step {progress.step}.", flush=True)
                 stop.set()
 
-        def on_update(model, progress):
-            if args.recovery_every_steps and progress.step % args.recovery_every_steps == 0:
-                checkpoints.save(model, progress, "recovery", reason="periodic recovery")
-
         try:
-            if args.recovery_every_steps and args.resume is None:
-                checkpoints.save(model, progress, "recovery", reason="initial recovery")
+            if (args.recovery_every_steps or args.recovery_every_seconds) and args.resume is None:
+                name = "current" if checkpoints.retention == "rolling" else "recovery"
+                checkpoints.save(model, progress, name, reason="initial recovery")
             train(
                 model, train_loader, val_loader, optimizer, scheduler, config, device, log,
                 stop.is_set, on_validation=on_validation, progress=progress, evaluate=evaluate,
-                on_update=on_update,
+                on_update=checkpoints.on_update, training_state=training_state,
+                before_validation=checkpoints.before_validation, probe_policy=args.probe_policy,
             )
             reason = "signal" if stop.is_set() else "completed"
         except BaseException:
-            if training_state is not None:
-                training_state.safe_to_save = False
+            failed = True
             raise
         finally:
             if converged:
                 reason = "target_reached"
+            elif segment_complete:
+                reason = "epoch_boundary"
             elif stop.is_set():
                 reason = "signal"
             final_saved = False
             try:
-                checkpoints.save_final(model, progress, reason)
-                final_saved = config.checkpoints.save_final
+                if failed and config.checkpoints.save_training_state:
+                    receipt = checkpoints.save_after_failure(model, progress)
+                    print(f"Failure recovery saved step {receipt['recovered_step']}; "
+                          f"latest_complete_in_memory={receipt['saved_latest_in_memory']}.", flush=True)
+                else:
+                    checkpoints.save_final(model, progress, reason)
+                    final_saved = config.checkpoints.save_final
             except Exception as error:
-                if reason != "exception" and not stop.is_set():
+                if not failed and reason != "exception" and not stop.is_set():
                     raise
                 print(f"Final model save failed: {error}", flush=True)
             if config.training.save_traces and not split_data and final_saved and progress.step > 0 and reason != "exception":

@@ -1,8 +1,10 @@
+from architectures.taal.qwen.lora import LoRALinear
 from dataclasses import dataclass
+import math
 
 import torch
 from beartype import beartype
-from jaxtyping import Bool, Int, jaxtyped
+from jaxtyping import Bool, Float, Int, jaxtyped
 
 from architectures.shared.qwen.causal_lm import (
     StatefulQwen3BridgeMemoryOutput,
@@ -11,6 +13,7 @@ from architectures.shared.qwen.causal_lm import (
 )
 from architectures.taal.layer import TaalLayer
 from architectures.taal.static_adapter import StaticResidualAdapter
+from architectures.taal.gated_delta import GatedDeltaAdapter
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 from inference.generation import GenerationOutput
 
@@ -21,6 +24,8 @@ from .state import TaalModelState
 
 @dataclass
 class TaalQwen3CausalLMOutput(StatefulQwen3CausalLMOutput):
+    answer_eos_loss: Float[torch.Tensor, ""] | None = None
+    prompt_loss: Float[torch.Tensor, ""] | None = None
     state: TaalModelState | None = None
 
 
@@ -43,6 +48,10 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
     @torch.no_grad()
     def _init_weights(self, module):
         super()._init_weights(module)
+        if isinstance(module, LoRALinear):
+            module.reset_lora_parameters()
+        if isinstance(module, GatedDeltaAdapter):
+            module.reset_controls()
         if isinstance(module, StaticResidualAdapter):
             module.residual_gate.zero_()
         if isinstance(module, TaalLayer):
@@ -221,8 +230,14 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
         memory_read_scale: float = 1.0,
         prepend_memory_tokens: bool | None = None,
         eos_loss_weight: float = 1.0,
+        loss_reduction: str = "token_mean",
+        prompt_loss_weight: float = 0.0,
     ) -> TaalQwen3CausalLMOutput:
         self._validate_lm_inputs(input_ids, labels, logits_to_keep)
+        if not math.isfinite(prompt_loss_weight) or prompt_loss_weight < 0:
+            raise ValueError("prompt_loss_weight must be finite and nonnegative")
+        if prompt_loss_weight and (labels is None or loss_reduction != "example_mean"):
+            raise ValueError("Prompt NTP requires answer labels and example_mean reduction")
         output = self.model(
             input_ids=input_ids,
             state=state,
@@ -239,10 +254,29 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             labels,
             logits_to_keep,
             eos_loss_weight,
+            loss_reduction,
         )
+        answer_eos_loss = None
+        prompt_loss = None
+        if prompt_loss_weight:
+            # Retrieval labels supervise answer + EOS and mask the prompt.
+            # Keep two regional means so hundreds of prompt tokens cannot
+            # overwhelm a short answer merely because there are more of them.
+            prompt_labels: Int[torch.Tensor, "B S"] = input_ids.masked_fill(labels != -100, -100)
+            if attention_mask is not None:
+                if attention_mask.shape != input_ids.shape:
+                    raise ValueError("Prompt NTP requires an input-aligned padding mask")
+                prompt_labels = prompt_labels.masked_fill(~attention_mask, -100)
+            prompt_loss, _ = self._causal_head(
+                output.last_hidden_state, prompt_labels, 0, 1.0, "example_mean",
+            )
+            answer_eos_loss = loss
+            loss = answer_eos_loss + prompt_loss_weight * prompt_loss
         return TaalQwen3CausalLMOutput(
             loss=loss,
             logits=logits,
+            answer_eos_loss=answer_eos_loss,
+            prompt_loss=prompt_loss,
             state=output.state,
             past_key_values=output.past_key_values,
             hidden_states=output.hidden_states,

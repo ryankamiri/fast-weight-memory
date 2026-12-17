@@ -29,18 +29,30 @@ def finish_segment(checkpoint, previous_step, target_step, timed_out, restart_co
         raise ValueError("Training did not make valid forward progress")
     if not timed_out or metadata["reason"] != "signal":
         raise ValueError("Incomplete training without the allocation warning; refusing success")
-    if restart_count >= max_allocations - 1:
+    if max_allocations < 0 or (max_allocations == 0 and os.environ.get("FWM_EXECUTION_PROVIDER") != "modal"):
+        raise ValueError("Only Modal campaigns support uncapped planned allocations")
+    if max_allocations and restart_count >= max_allocations - 1:
         raise ValueError(f"{max_allocations} allocations exhausted; inspect progress before continuing")
     return "requeue"
 
 
-def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6):
+def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6, stop_after_step=None):
     config = load_config(config_path)
+    target_step = config.training.max_steps if stop_after_step is None else stop_after_step
+    if type(target_step) is not int or not 1 <= target_step <= config.training.max_steps:
+        raise ValueError("Segment target must be within the training update budget")
+
     checkpoint = Path(config.checkpoints.output_dir) / run_id / "final"
     previous_step = 0
     command = [sys.executable, "-m", "training.train", "--config", str(config_path)]
+    if stop_after_step is not None:
+        command.extend(["--stop-after-step", str(stop_after_step)])
     if os.environ.get("FWM_EXECUTION_PROVIDER") == "modal":
-        command.extend(["--recovery-every-steps", "32"])
+        command.extend(["--recovery-every-steps", "50"])
+    retention = os.environ.get("FWM_CHECKPOINT_RETENTION", "snapshots")
+    if retention not in ("snapshots", "rolling"):
+        raise ValueError("Unknown checkpoint retention policy")
+    command.extend(["--checkpoint-retention", retention])
     sync_directory = os.environ.get("FWM_CHECKPOINT_SYNC_DIR")
     if sync_directory:
         command.extend(["--checkpoint-sync-dir", sync_directory])
@@ -71,7 +83,7 @@ def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6):
         if cancelled or timed_out:
             raise RuntimeError("Allocation interrupted before trainer startup")
         environment = dict(os.environ, CHECKPOINT_RUN_ID=run_id)
-        print(f"RETRIEVAL_SEGMENT job={job_id} restart={restart_count} resume_step={previous_step} target={config.training.max_steps}", flush=True)
+        print(f"RETRIEVAL_SEGMENT job={job_id} restart={restart_count} resume_step={previous_step} target={target_step}", flush=True)
         process = subprocess.Popen(command, env=environment)
         if cancelled or timed_out:
             process.send_signal(signal.SIGTERM)
@@ -80,7 +92,7 @@ def run_segment(config_path, run_id, job_id, restart_count, max_allocations=6):
             raise subprocess.CalledProcessError(returncode, command)
         if cancelled:
             raise RuntimeError("Training cancelled; no automatic continuation")
-        action = finish_segment(checkpoint, previous_step, config.training.max_steps, timed_out, restart_count, max_allocations)
+        action = finish_segment(checkpoint, previous_step, target_step, timed_out, restart_count, max_allocations)
         print(f"RETRIEVAL_SEGMENT action={action}", flush=True)
         if action == "requeue":
             # Requeue the still-running job: afterok remains blocked on this same ID.

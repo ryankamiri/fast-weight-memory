@@ -124,12 +124,12 @@ class FinalReadReplay:
     def __enter__(self):
         self.original = self.memory._process_chunk
 
-        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype):
+        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
             B, C, D = queries.shape
             index = self.count
             if (B, C) != (1, 1) or index >= self.token_count:
                 raise ValueError("Final read replay requires exactly B=C=1 per token")
-            output, after = self.original(state, queries, keys, values, inputs, write_mask, output_dtype)
+            output, after = self.original(state, queries, keys, values, inputs, write_mask, output_dtype, controls)
             self.count += 1
             if index != self.token_count - 1:
                 return output, after

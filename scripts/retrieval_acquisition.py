@@ -12,10 +12,14 @@ from evaluation.storage import atomic_json, ensure_manifest, file_sha256
 from training.config import load_config
 
 
-def validate_checkpoint(train_config, checkpoint):
+def validate_checkpoint(train_config, checkpoint, expected_step=None):
     config = load_config(train_config)
+    expected_step = config.training.max_steps if expected_step is None else expected_step
+    if type(expected_step) is not int or not 1 <= expected_step <= config.training.max_steps:
+        raise ValueError("Expected checkpoint step must fit the training budget")
+
     metadata = json.loads((checkpoint / "training_metadata.json").read_text())
-    if metadata["progress"]["step"] != config.training.max_steps:
+    if metadata["progress"]["step"] != expected_step:
         raise ValueError("Incomplete training budget; resume training before matched evaluation")
 
     expected = config.to_dict()

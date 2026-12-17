@@ -41,6 +41,7 @@ class QueryWriteReplay:
         }
         self.counts = {layer: 0 for layer in self.events}
         self.originals = {}
+        self.control_modes = {}
         if reference is not None and references_by_layer is not None:
             raise ValueError("Choose a shared reference or per-layer references")
         self.references = references_by_layer
@@ -55,7 +56,7 @@ class QueryWriteReplay:
                     raise ValueError("Reference query writes must cover every token and memory layer")
 
     def _wrap(self, layer, original):
-        def process(memory, state: NeuralMemoryState, queries, keys, values, inputs, write_mask, output_dtype):
+        def process(memory, state: NeuralMemoryState, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
             B, C, D = queries.shape
             index = self.counts[layer]
             if (B, C) != (1, 1) or index >= self.token_count:
@@ -92,11 +93,14 @@ class QueryWriteReplay:
         for layer in self.events:
             memory = self.model.model.layers[layer].taal.neural_memory
             self.originals[layer] = memory._process_chunk
+            self.control_modes[layer] = memory.precompute_controls
+            memory.precompute_controls = False
             memory._process_chunk = MethodType(self._wrap(layer, memory._process_chunk), memory)
         return self
 
     def __exit__(self, error_type, *_):
         for layer, original in self.originals.items():
             self.model.model.layers[layer].taal.neural_memory._process_chunk = original
+            self.model.model.layers[layer].taal.neural_memory.precompute_controls = self.control_modes[layer]
         if error_type is None and any(count != self.token_count for count in self.counts.values()):
             raise ValueError("Query write replay did not consume every token at every layer")

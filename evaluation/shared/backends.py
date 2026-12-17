@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import json
 from dataclasses import asdict
+from time import perf_counter
 
 import torch
 from jaxtyping import Int
@@ -11,8 +12,13 @@ from jaxtyping import Int
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.models import validate_read_scale
 from evaluation.shared.contracts import Artifact, Backend, Capabilities, Prediction
-from evaluation.shared.generation import capture_generation, resolve_generation_settings
-from evaluation.storage import atomic_json
+from evaluation.shared.generation import (
+    GenerationCapture,
+    capture_generation,
+    resolve_generation_settings,
+)
+from evaluation.shared.batched_generation import capture_equal_length_generation
+from evaluation.storage import append_result, atomic_json
 from evaluation.taal.trace_export import TaalTraceExporter, validate_generation_trace
 
 
@@ -30,7 +36,10 @@ class QwenBackend(Backend):
         self.tokenizer = tokenizer
         self.provenance = provenance
         self.generation = dict(generation)
-        self.is_taal = isinstance(model.config, TaalQwen3Config) and model.config.adapter_type == "memory"
+        self.is_taal = (
+            isinstance(model.config, TaalQwen3Config)
+            and model.config.adapter_type == "memory"
+        )
         self.capabilities = Capabilities(
             memory_trace=self.is_taal, read_scale=self.is_taal
         )
@@ -158,6 +167,10 @@ class QwenBackend(Backend):
         captured = capture_generation(
             self.model, ids, settings, trace_memory=save_traces and self.is_taal
         )
+        return self._save_capture(example_id, prompt, output, save_traces, captured)
+
+    def _save_capture(self, example_id, prompt, output, save_traces, captured):
+        S = len(prompt.token_ids)
         generated_ids = captured.token_ids
         recorder = captured.recorder
         prediction = Prediction(
@@ -220,3 +233,60 @@ class QwenBackend(Backend):
                     Artifact.from_path(trace_path, output, "memory_trace")
                 )
         return prediction
+
+    @torch.inference_mode()
+    def generate_batch(self, requests, output, seed, save_traces):
+        if (
+            len(requests) < 2
+            or not self.is_taal
+            or self.retain_task_prefix
+            or self.generation.get("do_sample", True)
+            or self.model.config.execution_precision != "fp32"
+            or torch.is_autocast_enabled()
+            or torch.is_autocast_enabled("cpu")
+        ):
+            return super().generate_batch(requests, output, seed, save_traces)
+        if not 2 <= len(requests) <= 4:
+            raise ValueError(
+                "Opt-in equal-length generation supports at most four sessions"
+            )
+        self.validate([prompt for _, prompt in requests], save_traces)
+        if len({len(prompt.token_ids) for _, prompt in requests}) != 1:
+            raise ValueError("Batched prompts must have identical real token lengths")
+        defaults = inspect.signature(self.model.generate).parameters
+        started = perf_counter()
+        captured = capture_equal_length_generation(
+            self.model,
+            [list(prompt.token_ids) for _, prompt in requests],
+            max_new_tokens=self.generation.get(
+                "max_new_tokens", defaults["max_new_tokens"].default
+            ),
+            eos_token_id=self.generation.get("eos_token_id"),
+            execution_block_size=self.generation.get("execution_block_size"),
+            memory_read_scale=self.memory_read_scale,
+            trace_memory=save_traces,
+        )
+        predictions = []
+        for lane, (example_id, prompt) in enumerate(requests):
+            one = GenerationCapture(
+                captured.token_ids[lane],
+                captured.stop_reasons[lane],
+                captured.seconds / len(requests),
+                captured.peak_allocated_bytes,
+                captured.recorders[lane] if save_traces else None,
+            )
+            predictions.append(
+                self._save_capture(example_id, prompt, output, save_traces, one)
+            )
+        append_result(
+            output / "batch-timings.jsonl",
+            {
+                "example_ids": [example_id for example_id, _ in requests],
+                "batch_size": len(requests),
+                "generation_seconds": captured.seconds,
+                "generation_and_export_seconds": perf_counter() - started,
+                "peak_allocated_bytes": captured.peak_allocated_bytes,
+                "prediction_seconds_policy": "batch generation time divided by batch size; not per-request latency",
+            },
+        )
+        return predictions

@@ -20,9 +20,9 @@ class TaalLayerConfig:
             raise TypeError("memory must be a NeuralMemoryConfig")
         if (
             type(self.num_persistent_tokens) is not int
-            or self.num_persistent_tokens < 1
+            or self.num_persistent_tokens < 0
         ):
-            raise ValueError("num_persistent_tokens must be a positive integer")
+            raise ValueError("num_persistent_tokens must be a nonnegative integer")
         if (
             type(self.persistent_init_std) not in (int, float)
             or not math.isfinite(self.persistent_init_std)

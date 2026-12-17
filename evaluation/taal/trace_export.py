@@ -35,16 +35,75 @@ def _difference_norm(left: dict[str, torch.Tensor], right: dict[str, torch.Tenso
     ]).sum().sqrt()
 
 
+@dataclass(frozen=True)
+class _TraceBlock:
+    recorder: "_LayerRecorder"
+    values: torch.Tensor
+    cursor: int
+    segment_index: int
+    persistent_count: int
+    text_length: int
+    boundaries: tuple[bool, ...]
+    updates_enabled: bool
+    read_scale: float
+
+
+class _TraceBuffer:
+    """Bound device storage to scalar summaries, never hidden states or weights."""
+
+    def __init__(self, deferred: bool, max_scalars: int, max_blocks: int):
+        self.deferred = deferred
+        self.max_scalars = max_scalars
+        self.max_blocks = max_blocks
+        self.blocks: list[_TraceBlock] = []
+        self.scalar_count = 0
+        self.peak_scalars = 0
+        self.peak_blocks = 0
+        self.flush_count = 0
+
+    def append(self, block: _TraceBlock):
+        size = block.values.numel()
+        # Flush before exceeding the budget. An individually oversized call is
+        # materialized immediately; extra device storage is bounded by the
+        # configured budget plus one completed layer-call's scalar summary.
+        if self.blocks and (self.scalar_count + size > self.max_scalars
+                            or len(self.blocks) >= self.max_blocks
+                            or self.blocks[0].values.device != block.values.device):
+            self.flush()
+        self.blocks.append(block)
+        self.scalar_count += size
+        self.peak_scalars = max(self.peak_scalars, self.scalar_count)
+        self.peak_blocks = max(self.peak_blocks, len(self.blocks))
+        if not self.deferred or self.scalar_count >= self.max_scalars:
+            self.flush()
+
+    def flush(self):
+        if not self.blocks:
+            return
+        # A single host readback covers many layers/decode calls. Concatenation
+        # only copies detached scalar summaries; no model graph survives here.
+        values = torch.cat([block.values for block in self.blocks]).cpu().tolist()
+        offset = 0
+        for block in self.blocks:
+            end = offset + block.values.numel()
+            block.recorder.materialize(block, values[offset:end])
+            offset = end
+        self.blocks.clear()
+        self.scalar_count = 0
+        self.flush_count += 1
+
+
 class _LayerRecorder:
-    def __init__(self, layer: int, offset: int, chunk_size: int):
+    def __init__(self, layer: int, offset: int, chunk_size: int, buffer: _TraceBuffer):
         self.layer = layer
         self.offset = offset
         self.chunk_size = chunk_size
         self.cursor = 0
         self.segment_index = -1
-        self.writes: list[WriteEvent] = []
-        self.reads: list[ReadEvent] = []
-        self.prefixes: list[InternalPrefix] = []
+        self._buffer = buffer
+        self._writes: list[WriteEvent] = []
+        self._reads: list[ReadEvent] = []
+        self._prefixes: list[InternalPrefix] = []
         self._active = False
         self._prefix_start: dict[str, torch.Tensor] | None = None
         self._pending_writes: list[torch.Tensor] = []
@@ -150,25 +209,44 @@ class _LayerRecorder:
         if not self._active or self._write_index != self._persistent_count + self._text_length:
             raise RuntimeError("TaaL read/write trace lengths disagree")
         with torch.no_grad():
-            write_metrics = torch.stack(self._pending_writes).cpu().tolist()
+            write_metrics = torch.stack(self._pending_writes)
             incoming_norms = incoming[0].detach().float().norm(dim=-1)
             injected_norms = injection[0].detach().float().norm(dim=-1)
-            magnitudes = torch.stack((incoming_norms, injected_norms), dim=-1).cpu().tolist()
-        for index, metrics in enumerate(write_metrics):
-            proposed, previous, net, other, dot, strength, mask = metrics
-            internal = index < self._persistent_count
+            magnitudes = torch.stack((incoming_norms, injected_norms), dim=-1)
+            parts = [write_metrics.reshape(-1), magnitudes.reshape(-1),
+                     residual_gate.detach().float().reshape(1)]
+            if self._persistent_count:
+                assert self._pending_prefix_change is not None
+                parts.append(self._pending_prefix_change.detach().reshape(1))
+            # cat owns its storage: later mutations of gate/input tensors cannot
+            # change already observed statistics, even before the host flush.
+            values = torch.cat(parts).detach()
+        block = _TraceBlock(self, values, self.cursor, self.segment_index,
+                            self._persistent_count, self._text_length,
+                            tuple(self._pending_boundaries), self._updates_enabled, float(read_scale))
+        self._buffer.append(block)
+        self.cursor += self._text_length
+        self._pending_writes = []
+        self._pending_boundaries = []
+        self._pending_prefix_change = None
+        self._active = False
+
+    def materialize(self, block: _TraceBlock, values: list[float]):
+        write_count = block.persistent_count + block.text_length
+        read_start = write_count * 7
+        gate = values[read_start + block.text_length * 2]
+        for index in range(write_count):
+            proposed, previous, net, other, dot, strength, mask = values[index * 7:(index + 1) * 7]
+            internal = index < block.persistent_count
             alignment = (
                 dot / (proposed * net)
                 if self.chunk_size == 1 and proposed > 0 and net > 0
                 else None
             )
-            self.writes.append(WriteEvent(
+            self._writes.append(WriteEvent(
                 layer=self.layer,
-                position=(
-                    None if internal
-                    else self.offset + self.cursor + index - self._persistent_count
-                ),
-                segment_index=self.segment_index,
+                position=(None if internal else self.offset + block.cursor + index - block.persistent_count),
+                segment_index=block.segment_index,
                 internal_index=index if internal else None,
                 write_enabled=bool(mask),
                 write_strength=strength,
@@ -178,43 +256,46 @@ class _LayerRecorder:
                 other_movement_norm=other if self.chunk_size == 1 else None,
                 write_to_net_alignment=alignment,
                 chunk_size=self.chunk_size,
-                chunk_boundary=self._pending_boundaries[index],
-                updates_enabled=self._updates_enabled,
+                chunk_boundary=block.boundaries[index],
+                updates_enabled=block.updates_enabled,
             ))
-        if self._persistent_count:
-            assert self._pending_prefix_change is not None
-            self.prefixes.append(InternalPrefix(
+        if block.persistent_count:
+            self._prefixes.append(InternalPrefix(
                 layer=self.layer,
-                segment_index=self.segment_index,
-                before_position=self.offset + self.cursor,
-                count=self._persistent_count,
-                net_weight_change_norm=float(self._pending_prefix_change.cpu().item()),
+                segment_index=block.segment_index,
+                before_position=self.offset + block.cursor,
+                count=block.persistent_count,
+                net_weight_change_norm=values[-1],
             ))
-        gate = float(residual_gate.detach().float().cpu().item())
-        for index, (incoming_norm, injected_norm) in enumerate(magnitudes):
-            self.reads.append(ReadEvent(
+        for index in range(block.text_length):
+            incoming_norm, injected_norm = values[read_start + index * 2:read_start + (index + 1) * 2]
+            self._reads.append(ReadEvent(
                 layer=self.layer,
-                position=self.offset + self.cursor + index,
-                segment_index=self.segment_index,
-                enabled=read_scale != 0,
-                read_scale=float(read_scale),
+                position=self.offset + block.cursor + index,
+                segment_index=block.segment_index,
+                enabled=block.read_scale != 0,
+                read_scale=block.read_scale,
                 residual_gate=gate,
                 incoming_norm=incoming_norm,
                 injected_norm=injected_norm,
-                relative_injection=(
-                    injected_norm / incoming_norm if incoming_norm > 0 else None
-                ),
-                state_timing=(
-                    "post-write"
-                    if self._pending_boundaries[self._persistent_count + index]
-                    else "pre-write"
-                ),
+                relative_injection=(injected_norm / incoming_norm if incoming_norm > 0 else None),
+                state_timing=("post-write" if block.boundaries[block.persistent_count + index] else "pre-write"),
             ))
-        self.cursor += self._text_length
-        self._pending_writes = []
-        self._pending_boundaries = []
-        self._pending_prefix_change = None
-        self._active = False
+
+    @property
+    def writes(self):
+        self._buffer.flush()
+        return self._writes
+
+    @property
+    def reads(self):
+        self._buffer.flush()
+        return self._reads
+
+    @property
+    def prefixes(self):
+        self._buffer.flush()
+        return self._prefixes
 
 
 class TaalTraceRecorder(AbstractContextManager):
@@ -226,6 +307,9 @@ class TaalTraceRecorder(AbstractContextManager):
         layers: list[int],
         token_count: int,
         position_offset: int = 0,
+        defer_materialization: bool = True,
+        max_pending_scalars: int = 262144,
+        max_pending_blocks: int = 1024,
     ):
         if model.training:
             raise ValueError("TaaL trace export requires model.eval()")
@@ -236,6 +320,11 @@ class TaalTraceRecorder(AbstractContextManager):
         decoder_layers = model.model.layers
         if any(layer < 0 or layer >= len(decoder_layers) for layer in layers):
             raise ValueError("Trace layer index is out of range")
+        if type(defer_materialization) is not bool:
+            raise ValueError("defer_materialization must be boolean")
+        if any(type(value) is not int or value < 1 for value in (max_pending_scalars, max_pending_blocks)):
+            raise ValueError("Trace scalar and block budgets must be positive integers")
+        self._buffer = _TraceBuffer(defer_materialization, max_pending_scalars, max_pending_blocks)
         self.model = model
         self.token_count = token_count
         self.recorders = {
@@ -243,6 +332,7 @@ class TaalTraceRecorder(AbstractContextManager):
                 layer,
                 position_offset,
                 decoder_layers[layer].taal.neural_memory.config.chunk_size,
+                self._buffer,
             )
             for layer in sorted(layers)
         }
@@ -272,6 +362,17 @@ class TaalTraceRecorder(AbstractContextManager):
                 if recorder._active or recorder.cursor != self.token_count:
                     raise RuntimeError("TaaL trace did not cover the declared token count")
         return False
+
+    @property
+    def buffer_stats(self):
+        return {
+            "pending_scalars": self._buffer.scalar_count,
+            "pending_blocks": len(self._buffer.blocks),
+            "peak_pending_scalars": self._buffer.peak_scalars,
+            "peak_pending_blocks": self._buffer.peak_blocks,
+            "materialization_flushes": self._buffer.flush_count,
+            "scalar_bytes": 4,
+        }
 
     @property
     def writes(self) -> list[WriteEvent]:

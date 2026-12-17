@@ -45,13 +45,13 @@ class ReadCrossReplay:
     def __enter__(self):
         self.original = self.memory._process_chunk
 
-        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype):
+        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
             B, C, D = queries.shape
             index = self.count
             if (B, C) != (1, 1) or index >= self.token_count:
                 raise ValueError("Read crossing requires exactly B=C=1 per query token")
             output, after = self.original(
-                state, queries, keys, values, inputs, write_mask, output_dtype,
+                state, queries, keys, values, inputs, write_mask, output_dtype, controls,
             )
             self.count += 1
             if self.policy.scope == "prediction_token" and index != self.token_count - 1:

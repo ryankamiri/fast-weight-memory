@@ -79,6 +79,21 @@ def validate_predictions(
                     )
 
 
+def plan_generation_batches(
+    examples: list[Example], batch_size: int
+) -> list[list[str]]:
+    """Stable global length groups; keep only IDs in the persisted execution plan."""
+    groups = {}
+    for example in examples:
+        key = len(example.prompt.token_ids) if batch_size > 1 else example.example_id
+        groups.setdefault(key, []).append(example.example_id)
+    return [
+        group[start : start + batch_size]
+        for group in groups.values()
+        for start in range(0, len(group), batch_size)
+    ]
+
+
 def run(
     backend: Backend,
     benchmark: Benchmark,
@@ -89,9 +104,15 @@ def run(
     save_traces: bool = True,
     required_capabilities: list[str] | None = None,
     should_stop=lambda: False,
+    generation_batch_size: int = 1,
 ):
     if type(save_traces) is not bool or type(seed) is not int:
         raise ValueError("save_traces must be boolean and seed must be an integer")
+
+    if type(generation_batch_size) is not int or generation_batch_size not in (1, 4):
+        raise ValueError(
+            "generation_batch_size must be 1 (serial) or 4 (opt-in equal-length)"
+        )
 
     backend.require(required_capabilities or [])
     ids = [example.example_id for example in examples]
@@ -117,10 +138,23 @@ def run(
         "required_capabilities": required_capabilities or [],
         "measurement_mode": "traced" if save_traces else "trace-disabled",
     }
+    planned_batches = plan_generation_batches(examples, generation_batch_size)
+    if generation_batch_size != 1:
+        manifest["batching"] = {
+            "max_batch_size": generation_batch_size,
+            "planning_scope": "global-fixed-example-order",
+            "planned_groups_sha256": digest(planned_batches),
+            "partial_resume": "Run only unfinished members of each original group; never regroup across groups.",
+            "grouping": "equal real prompt length; no padding; unsupported backends/settings use serial fallback",
+            "timing": "Prediction seconds amortize batch generation; batch-timings.jsonl records total time",
+            "numerical_status": "Opt-in approximate batched FP32; not bitwise or strict scalar-trace equivalent to serial.",
+        }
     # Normalize tuples/config enum values exactly as they will be persisted.
     manifest = json.loads(json.dumps(manifest))
     ensure_manifest(output / "manifest.json", manifest)
     ensure_manifest(output / "examples.json", records)
+    if generation_batch_size != 1:
+        ensure_manifest(output / "batch-plan.json", planned_batches)
     predictions = read_results(output / "predictions.jsonl", "example_id")
     validate_predictions(
         output,
@@ -130,43 +164,58 @@ def run(
         memory_trace=backend.capabilities.memory_trace,
     )
     backend.validate_saved(output, predictions)
-    for example in examples:
+    by_id = {example.example_id: example for example in examples}
+    for planned in planned_batches:
+        batch = [by_id[key] for key in planned if key not in predictions]
+        if not batch:
+            continue
         if should_stop():
             return None
-
-        if example.example_id in predictions:
-            continue
         try:
-            prediction = backend.generate(
-                example.example_id,
-                example.prompt,
-                output,
-                seed=seed,
-                save_traces=save_traces,
-            )
-            row = asdict(prediction)
-            if prediction.example_id != example.example_id:
-                raise ValueError("Backend returned a different example ID")
-
-            validate_predictions(
-                output,
-                {example.example_id: row},
-                [example],
-                save_traces=save_traces,
-                memory_trace=backend.capabilities.memory_trace,
-            )
-            backend.validate_saved(output, {example.example_id: row})
-            append_result(output / "predictions.jsonl", row)
-            predictions[example.example_id] = row
-            print(
-                f"Generated {len(predictions)}/{len(examples)}: {example.example_id}",
-                flush=True,
-            )
+            if generation_batch_size == 1:
+                example = batch[0]
+                generated = [
+                    backend.generate(
+                        example.example_id,
+                        example.prompt,
+                        output,
+                        seed,
+                        save_traces,
+                    )
+                ]
+            else:
+                generated = backend.generate_batch(
+                    [(example.example_id, example.prompt) for example in batch],
+                    output,
+                    seed,
+                    save_traces,
+                )
+            if len(generated) != len(batch):
+                raise ValueError("Backend returned a different number of examples")
+            for example, prediction in zip(batch, generated, strict=True):
+                row = asdict(prediction)
+                if prediction.example_id != example.example_id:
+                    raise ValueError("Backend returned a different example ID")
+                validate_predictions(
+                    output,
+                    {example.example_id: row},
+                    [example],
+                    save_traces,
+                    backend.capabilities.memory_trace,
+                )
+                backend.validate_saved(output, {example.example_id: row})
+                append_result(output / "predictions.jsonl", row)
+                predictions[example.example_id] = row
+                print(
+                    f"Generated {len(predictions)}/{len(examples)}: {example.example_id}",
+                    flush=True,
+                )
         except Exception as error:
             append_result(
                 output / "failures.jsonl",
                 {
-                    "example_id": example.example_id,
+                    "example_id": batch[0].example_id,
+                    "batch_example_ids": [example.example_id for example in batch],
                     "error_type": type(error).__name__,
                     "message": str(error),
                 },

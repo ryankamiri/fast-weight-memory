@@ -15,16 +15,19 @@ class GradientClippingResult:
 def build_optimizer(model, config):
     memory = []
     gates = []
+    lora = []
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
 
-        if name.endswith(".taal.residual_gate"):
+        if ".lora_" in name:
+            lora.append(parameter)
+        elif name.endswith(".taal.residual_gate"):
             gates.append(parameter)
         else:
             memory.append(parameter)
     settings = config.optimizer
-    if settings.gate_lr_multiplier == 1.0:
+    if settings.gate_lr_multiplier == 1.0 and not lora:
         parameters = [p for p in model.parameters() if p.requires_grad]
         return torch.optim.AdamW(
             parameters,
@@ -34,6 +37,10 @@ def build_optimizer(model, config):
             weight_decay=settings.weight_decay,
         )
     groups = [{"params": memory, "lr": settings.lr, "name": "memory"}]
+    if lora:
+        if not 0 < settings.lora_lr_multiplier < float("inf"):
+            raise ValueError("lora_lr_multiplier must be finite and positive")
+        groups.append({"params": lora, "lr": settings.lr * settings.lora_lr_multiplier, "name": "lora"})
     if gates:
         groups.append(
             {
@@ -71,6 +78,7 @@ def clip_training_gradients(model, config):
             [p for p in model.parameters() if p.requires_grad],
             config.training.max_grad_norm,
         ).item()
+        metrics["optimizer/global_clip_applied"] = float(math.isfinite(total) and total > config.training.max_grad_norm)
     else:
         memory_norm = torch.nn.utils.clip_grad_norm_(
             memory, config.training.max_grad_norm

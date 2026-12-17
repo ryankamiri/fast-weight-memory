@@ -248,8 +248,6 @@ def configure_write_clipping(model, cap):
     """Explicit evaluation override; the resolved value is recorded in the manifest."""
     if type(cap) not in (int, float) or not math.isfinite(cap) or cap <= 0:
         raise ValueError("memory_max_write_grad_norm override must be finite and positive")
-    if model.config.memory_chunk_size != 1:
-        raise ValueError("Write clipping requires memory_chunk_size=1")
     model.config.memory_max_write_grad_norm = cap
     for layer in model.model.layers:
         memory = layer.taal.neural_memory

@@ -47,10 +47,11 @@ class UpdateBoundary:
         self.commit()
 
     def commit(self):
-        self.data = copy.deepcopy(self.loader.dataset.state_dict())
-        self.counters = asdict(self.progress)
-        self.rng = rng_state()
-        self.loader_rng = self.loader.generator.get_state()
+        data = copy.deepcopy(self.loader.dataset.state_dict())
+        counters = asdict(self.progress)
+        rng = rng_state()
+        loader_rng = self.loader.generator.get_state()
+        self.data, self.counters, self.rng, self.loader_rng = data, counters, rng, loader_rng
 
     def rewind(self):
         self.loader.dataset.load_state_dict(self.data)

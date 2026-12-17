@@ -38,7 +38,12 @@ class Execution:
         return cls(provider, job_id, attempt, hours)
 
     def resume_later(self, max_attempts):
-        if self.attempt >= max_attempts - 1:
+        # Cloud campaigns finish at their configured training/evaluation budget.
+        # Zero leaves planned time slices uncapped; infrastructure retries are
+        # separately bounded by the cloud supervisor. Slurm keeps its limit.
+        if max_attempts < 0 or (max_attempts == 0 and self.provider != "modal"):
+            raise ValueError("Only Modal campaigns support uncapped planned allocations")
+        if max_attempts and self.attempt >= max_attempts - 1:
             raise RuntimeError(f"{max_attempts} allocations exhausted; inspect saved progress")
 
         if self.provider == "slurm":

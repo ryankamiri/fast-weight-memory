@@ -1,6 +1,7 @@
 """Single-GPU loading of pre-tokenized, independent training records."""
 
 from functools import partial
+import json
 from pathlib import Path
 import random
 from typing import overload
@@ -8,6 +9,8 @@ from typing import overload
 import numpy as np
 import torch
 from datasets import load_dataset
+from jaxtyping import Bool, Int
+from tokenizers import Tokenizer
 from torch.utils.data import DataLoader
 
 from data.retrieval import RetrievalDataset, load_retrieval_splits
@@ -56,24 +59,44 @@ def seed_worker(worker_id):
 
 
 class CausalLMCollator:
+    def __init__(self, pad_token_id=None):
+        if pad_token_id is not None and (type(pad_token_id) is not int or pad_token_id < 0):
+            raise ValueError("pad_token_id must be a nonnegative integer")
+        self.pad_token_id = pad_token_id
+
     def __call__(self, examples) -> dict[str, torch.Tensor]:
-        # [B, S], no padding or packing across record boundaries.
-        input_ids = torch.stack([
-            torch.tensor(example["input_ids"], dtype=torch.long)
-            for example in examples
-        ])
+        if not examples:
+            raise ValueError("A causal-LM batch must contain at least one example")
+        input_rows = []
         label_rows = []
         for example in examples:
+            ids = torch.tensor(example["input_ids"], dtype=torch.long)
             values = example.get("labels")
             if values is None:
                 values = example["input_ids"]
-            label_rows.append(torch.tensor(values, dtype=torch.long))
-        labels = torch.stack(label_rows)
-        if labels.shape != input_ids.shape or not (labels[:, 1:] != -100).any():
-            raise ValueError("Causal-LM labels must match input shape and supervise a next token")
-        if not ((labels == -100) | (labels == input_ids)).all():
-            raise ValueError("Causal-LM labels must equal the input tokens or the ignore index")
-        return {"input_ids": input_ids, "labels": labels}
+            labels = torch.tensor(values, dtype=torch.long)
+            if ids.ndim != 1 or labels.shape != ids.shape or not (labels[1:] != -100).any():
+                raise ValueError("Each causal-LM example must match input shape and supervise a next token")
+            if not ((labels == -100) | (labels == ids)).all():
+                raise ValueError("Causal-LM labels must equal the input tokens or the ignore index")
+            input_rows.append(ids)
+            label_rows.append(labels)
+        lengths: Int[torch.Tensor, "B"] = torch.tensor([len(row) for row in input_rows])
+        if len(set(lengths.tolist())) == 1:
+            return {"input_ids": torch.stack(input_rows), "labels": torch.stack(label_rows)}
+        if self.pad_token_id is None:
+            raise ValueError("Variable-length minibatches require an explicit tokenizer pad token")
+        # Right padding preserves each real token's position and causal history.
+        # Padded terminal memory states are discarded, never continued as sessions.
+        B, S = len(examples), int(lengths.max())
+        input_ids: Int[torch.Tensor, "B S"] = torch.full((B, S), self.pad_token_id, dtype=torch.long)
+        labels: Int[torch.Tensor, "B S"] = torch.full((B, S), -100, dtype=torch.long)
+        attention_mask: Bool[torch.Tensor, "B S"] = torch.arange(S).unsqueeze(0) < lengths.unsqueeze(1)
+        for B_index, (ids, targets) in enumerate(zip(input_rows, label_rows)):
+            input_ids[B_index, :len(ids)] = ids
+            labels[B_index, :len(ids)] = targets
+        return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask,
+                "write_mask": attention_mask.clone(), "sequence_lengths": lengths}
 
 
 class BridgeMemoryCollator:
@@ -188,8 +211,8 @@ def create_dataloader(
         raise TypeError(f"Unsupported data config: {type(config).__name__}")
 
     if isinstance(config, CausalLMDataConfig) and config.split_files:
-        if num_workers != 0 or batch_size != 1 or not config.variable_length:
-            raise ValueError("Retrieval loading requires one variable-length episode and no workers")
+        if num_workers != 0 or not config.variable_length:
+            raise ValueError("Resumable retrieval requires variable-length episodes and no workers")
 
         if records.split not in {"train", "val"} or records.start != 0 or records.end is not None:
             raise ValueError("Retrieval loads whole train/val splits only")
@@ -203,8 +226,20 @@ def create_dataloader(
         dataset = RetrievalDataset(
             splits[records.split], seed, shuffle and not config.preserve_order, identity,
         )
+        pad_token_id = None
+        if batch_size > 1:
+            tokenizer = Tokenizer.from_str(json.dumps(manifest["tokenizer_backend"]))
+            special_tokens = manifest["special_tokens"]
+            # EOS is a valid right-padding value when the tokenizer has no
+            # dedicated pad token; masks exclude it from attention and loss.
+            padding_token = special_tokens.get("pad_token") or special_tokens.get("eos_token")
+            if not isinstance(padding_token, str):
+                raise ValueError("Dataset tokenizer must define a padding or EOS token")
+            pad_token_id = tokenizer.token_to_id(padding_token)
+            if pad_token_id is None:
+                raise ValueError("Dataset tokenizer does not define its advertised padding token")
         return DataLoader(
-            dataset, batch_size=1, num_workers=0, collate_fn=CausalLMCollator(),
+            dataset, batch_size=batch_size, num_workers=0, collate_fn=CausalLMCollator(pad_token_id),
             generator=torch.Generator().manual_seed(seed),
         )
 

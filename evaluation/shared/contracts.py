@@ -109,6 +109,19 @@ class Backend(ABC):
     ) -> Prediction:
         """Generate without receiving references; save backend-specific artifacts."""
 
+    def generate_batch(
+        self,
+        requests: list[tuple[str, Prompt]],
+        output: Path,
+        seed: int,
+        save_traces: bool,
+    ):
+        """Serial fallback; requests contain identifiers/prompts, never references."""
+        return [
+            self.generate(example_id, prompt, output, seed, save_traces)
+            for example_id, prompt in requests
+        ]
+
     def require(self, capabilities: list[str]):
         for name in capabilities:
             if (

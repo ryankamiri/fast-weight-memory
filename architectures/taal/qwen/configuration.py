@@ -12,6 +12,8 @@ class TaalQwen3Config(Qwen3Config):
     def __init__(
         self,
         adapter_type: str = "memory",
+        lora_rank: int = 0,
+        lora_alpha: float = 16.0,
         static_adapter_width: int = 169,
         execution_precision: str = "bf16",
         working_memory_size: int = 4096,
@@ -46,14 +48,20 @@ class TaalQwen3Config(Qwen3Config):
                 "max_persistent_kv_tokens must be a nonnegative integer"
             )
 
-        if adapter_type not in ("memory", "static"):
-            raise ValueError("adapter_type must be memory or static")
+        if adapter_type not in ("memory", "static", "gated_delta"):
+            raise ValueError("adapter_type must be memory, static, or gated_delta")
         if type(static_adapter_width) is not int or static_adapter_width < 1:
             raise ValueError("static_adapter_width must be positive")
         if execution_precision not in ("bf16", "fp32"):
             raise ValueError("execution_precision must be bf16 or fp32")
-        if adapter_type == "static" and num_persistent_tokens != 0:
-            raise ValueError("Static adapters have no persistent memory tokens")
+        if adapter_type in ("static", "gated_delta") and num_persistent_tokens != 0:
+            raise ValueError("Static and gated-delta adapters have no persistent memory tokens")
+        if type(lora_rank) is not int or lora_rank < 0:
+            raise ValueError("lora_rank must be a nonnegative integer")
+        if not 0 < lora_alpha < float("inf"):
+            raise ValueError("lora_alpha must be finite and positive")
+        self.lora_rank = lora_rank
+        self.lora_alpha = lora_alpha
         self.adapter_type = adapter_type
         self.static_adapter_width = static_adapter_width
         self.execution_precision = execution_precision

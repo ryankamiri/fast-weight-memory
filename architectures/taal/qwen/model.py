@@ -1,3 +1,4 @@
+from architectures.taal.qwen.lora import LoRALinear
 from dataclasses import dataclass
 import math
 
@@ -13,6 +14,7 @@ from architectures.shared.qwen.masking import prepare_sliding_attention_mask
 from architectures.shared.qwen.model import StatefulQwen3Model
 from architectures.taal.layer import TaalLayer
 from architectures.taal.static_adapter import StaticResidualAdapter
+from architectures.taal.gated_delta import GatedDeltaAdapter
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 
 from .configuration import TaalQwen3Config
@@ -42,6 +44,10 @@ class TaalQwen3Model(StatefulQwen3Model):
     @torch.no_grad()
     def _init_weights(self, module):
         super()._init_weights(module)
+        if isinstance(module, LoRALinear):
+            module.reset_lora_parameters()
+        if isinstance(module, GatedDeltaAdapter):
+            module.reset_controls()
         if isinstance(module, StaticResidualAdapter):
             module.residual_gate.zero_()
         if isinstance(module, TaalLayer):
@@ -64,8 +70,9 @@ class TaalQwen3Model(StatefulQwen3Model):
         enable: bool = True,
         gradient_checkpointing_func=checkpoint,
     ):
-        # Checkpoint only the ordinary Qwen body. NeuralMemory uses
-        # torch.func.grad, which cannot execute inside saved-tensor hooks.
+        # Explicit memory derivatives support non-reentrant recomputation.
+        # Include the recurrent branch: its saved training graph, rather than
+        # only Qwen's decoder, accounts for much of the minibatch memory cost.
         self.gradient_checkpointing = enable
         self._gradient_checkpointing_func = gradient_checkpointing_func
 
@@ -82,16 +89,16 @@ class TaalQwen3Model(StatefulQwen3Model):
 
     def initial_memory_states(self, batch_size: int) -> NeuralMemoryStates:
         return {
-            layer_index: layer.taal.neural_memory.initial_state(batch_size)
+            layer_index: (layer.taal.initial_state(batch_size) if self.config.adapter_type == "gated_delta" else layer.taal.neural_memory.initial_state(batch_size))
             for layer_index, layer in enumerate(self.layers)
-            if self.config.adapter_type == "memory"
+            if self.config.adapter_type in ("memory", "gated_delta")
         }
 
     def zero_memory_states(self, batch_size: int) -> NeuralMemoryStates:
         return {
-            layer_index: layer.taal.neural_memory.zero_state(batch_size)
+            layer_index: (layer.taal.initial_state(batch_size) if self.config.adapter_type == "gated_delta" else layer.taal.neural_memory.zero_state(batch_size))
             for layer_index, layer in enumerate(self.layers)
-            if self.config.adapter_type == "memory"
+            if self.config.adapter_type in ("memory", "gated_delta")
         }
 
     @jaxtyped(typechecker=beartype)
@@ -167,7 +174,7 @@ class TaalQwen3Model(StatefulQwen3Model):
 
         tokens_seen = state.tokens_seen if state is not None else 0
         memory_states = {} if state is None else state.memory_states
-        expected_layers = set(range(len(self.layers))) if self.config.adapter_type == "memory" else set()
+        expected_layers = set(range(len(self.layers))) if self.config.adapter_type in ("memory", "gated_delta") else set()
         if past_key_values is not None and any(
             layer.get_seq_length() != tokens_seen
             for layer in past_key_values.layers
@@ -240,23 +247,20 @@ class TaalQwen3Model(StatefulQwen3Model):
                 all_hidden_states += (hidden_states,)
             if self.gradient_checkpointing and self.training:
                 hidden_states, next_memory_states[layer_idx] = (
-                    decoder_layer.forward_memory(
+                    self._gradient_checkpointing_func(
+                        decoder_layer,
                         hidden_states,
+                        attention_mask=prepared_attention_mask,
+                        position_ids=position_ids,
+                        past_key_values=None,
+                        use_cache=False,
+                        cache_position=cache_position,
+                        position_embeddings=position_embeddings,
                         memory_state=memory_states.get(layer_idx),
                         write_mask=write_mask,
                         memory_read_scale=memory_read_scale,
                         prepend_memory_tokens=prepend_memory_tokens,
                     )
-                )
-                hidden_states = self._gradient_checkpointing_func(
-                    decoder_layer.forward_decoder,
-                    hidden_states,
-                    attention_mask=prepared_attention_mask,
-                    position_ids=position_ids,
-                    past_key_values=None,
-                    use_cache=False,
-                    cache_position=cache_position,
-                    position_embeddings=position_embeddings,
                 )
             else:
                 hidden_states, next_memory_states[layer_idx] = decoder_layer(
