@@ -1,4 +1,5 @@
 import copy
+import json
 import unittest
 import tempfile
 from pathlib import Path
@@ -11,7 +12,7 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import NeuralMemory
-from training.taal_timing import TaalEvaluationTimings, TaalKernelSampler, TaalMicrobatchTimer, TaalStageTimings
+from training.taal_timing import TaalEvaluationTimings, TaalKernelSampler, TaalMicrobatchTimer, TaalStageTimings, print_taal_timing
 
 
 class Decoder(torch.nn.Module):
@@ -39,6 +40,17 @@ class Model(torch.nn.Module):
 
 
 class TaalTimingTests(unittest.TestCase):
+    def test_cloud_timing_records_are_durable_and_keep_their_measurement_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "attempt-0/timings.jsonl"
+            record = {"kind": "forward", "stage_host_spans": {"write_prediction": {"calls": 3, "total_s": 0.1}}}
+            with patch.dict("os.environ", {"TAAL_TIMING_LOG": str(path)}):
+                print_taal_timing(record)
+                print_taal_timing({"kind": "backward", "wall_s": 0.2})
+            records = [json.loads(line) for line in path.read_text().splitlines()]
+            self.assertEqual(records[0], record)
+            self.assertEqual(records[1]["kind"], "backward")
+
     def test_separate_write_timings_preserve_outputs_and_outer_gradients(self):
         for B, C in ((1, 1), (1, 3), (2, 1), (2, 3)):
             with self.subTest(B=B, C=C):

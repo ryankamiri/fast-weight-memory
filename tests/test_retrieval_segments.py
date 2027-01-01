@@ -24,6 +24,26 @@ def save_checkpoint(path, step, reason="signal"):
 
 
 class SegmentTests(unittest.TestCase):
+    def test_epoch_stop_preserves_recipe_and_finishes_at_the_requested_step(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "epoch-training/final"
+            save_checkpoint(path, 2048)
+            config = SimpleNamespace(checkpoints=SimpleNamespace(output_dir=directory), training=SimpleNamespace(max_steps=6144))
+
+            def finish():
+                save_checkpoint(path, 4096, "epoch_boundary")
+                return 0
+
+            child = SimpleNamespace(wait=finish, poll=lambda: 0)
+            with patch("scripts.retrieval_training_segment.load_config", return_value=config), \
+                 patch("scripts.retrieval_training_segment.subprocess.Popen", return_value=child) as launch:
+                run_segment(Path("recipe.yaml"), "epoch-training", "fixture", 0, stop_after_step=4096)
+            command = launch.call_args.args[0]
+            self.assertIn("--stop-after-step", command)
+            self.assertEqual(command[command.index("--stop-after-step") + 1], "4096")
+            self.assertEqual(command[-2:], ["--resume", str(path)])
+            self.assertEqual(config.training.max_steps, 6144)
+
     def test_completion_and_failure_boundaries(self):
         with TemporaryDirectory() as directory:
             path = Path(directory)

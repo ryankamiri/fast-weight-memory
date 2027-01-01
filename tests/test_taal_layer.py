@@ -35,6 +35,21 @@ class TaalLayerTests(unittest.TestCase):
             num_persistent_tokens=2,
         )
 
+    def test_zero_persistent_tokens_preserve_streaming_memory(self):
+        config = TaalLayerConfig(model_dim=4, memory=self.config.memory, num_persistent_tokens=0)
+        layer = TaalLayer(config)
+        layer.residual_gate.data.fill_(0.2)
+        inputs = torch.randn(2, 7, 4)
+        expected, expected_state = layer(inputs)
+        prefix, state = layer(inputs[:, :3])
+        suffix, state = layer(inputs[:, 3:], state=state, prepend_memory_tokens=False)
+        self.assertEqual(tuple(layer.persistent_tokens.shape), (0, 2))
+        torch.testing.assert_close(torch.cat((prefix, suffix), dim=1), expected)
+        for name, value in state.weights.items():
+            torch.testing.assert_close(value, expected_state.weights[name])
+        expected.sum().backward()
+        self.assertTrue(torch.isfinite(layer.memory_projection_in.weight.grad).all())
+
     def test_zero_gate_preserves_host_states_while_updating_memory(self):
         layer = TaalLayer(self.config)
         hidden_states = torch.randn(2, 3, 4)
@@ -104,7 +119,7 @@ class TaalLayerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TaalLayerConfig(model_dim=0, memory=memory)
         with self.assertRaises(ValueError):
-            TaalLayerConfig(model_dim=2, memory=memory, num_persistent_tokens=0)
+            TaalLayerConfig(model_dim=2, memory=memory, num_persistent_tokens=-1)
         with self.assertRaises(ValueError):
             TaalLayerConfig(model_dim=2, memory=memory, persistent_init_std=0)
 

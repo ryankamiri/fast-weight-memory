@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -164,6 +165,55 @@ class CloudTrainingTests(unittest.TestCase):
             torch.testing.assert_close(torch.get_rng_state(), expected_rng, rtol=0, atol=0)
             for name, value in optimizer.state_dict()["state"][0].items():
                 torch.testing.assert_close(value, restored_optimizer.state_dict()["state"][0][name], rtol=0, atol=0)
+
+    def test_epoch_audits_do_not_reset_optimizer_schedule_or_data_order(self):
+        with TemporaryDirectory() as directory:
+            config = load_config(RECIPE)
+            config.checkpoints.output_dir = directory
+            config.training.max_steps = 15
+            config.training.eval_every_steps = 5
+            config.training.eval_at_end = False
+            config.checkpoints.save_steps = [5, 10, 15]
+            evaluate = lambda *args: {"val/loss": 1.0, config.checkpoints.selection_metric: 0.0}
+            reset_rng()
+            reference, loader, optimizer, scheduler = tiny_training(config)
+            expected = train(reference, loader, [], optimizer, scheduler, config,
+                             torch.device("cpu"), lambda _: None, lambda: False, evaluate=evaluate)
+            expected_rng = torch.get_rng_state()
+            reset_rng()
+            source = None
+            for epoch in range(1, 4):
+                model, staged_loader, staged_optimizer, staged_scheduler = tiny_training(config)
+                progress = Progress()
+                state = TrainingState(staged_optimizer, staged_scheduler, staged_loader)
+                saves = ModelCheckpoints(config, "epoch-test", state)
+                if source is not None:
+                    model.load_state_dict(torch.load(source / "weights.pt", weights_only=True))
+                    state.restore(source, config, model, progress, saves)
+                stopped = Event()
+
+                def stop_at_epoch(model, progress, metrics):
+                    saves.on_validation(model, progress, metrics)
+                    if progress.step == 5 * epoch:
+                        stopped.set()
+
+                train(model, staged_loader, [], staged_optimizer, staged_scheduler, config,
+                      torch.device("cpu"), lambda _: None, stopped.is_set, progress=progress,
+                      evaluate=evaluate, on_validation=stop_at_epoch)
+                saves.save(model, progress, f"epoch-{epoch}", reason="epoch audit")
+                source = saves.directory / f"epoch-{epoch}"
+                self.assertEqual(staged_loader.dataset.cursor, 5)
+                self.assertEqual(staged_loader.dataset.epoch, epoch - 1)
+                # Loading/evaluating a model may consume RNG; the next restore must undo that.
+                if epoch < 3:
+                    torch.rand(100)
+            torch.testing.assert_close(model.weight, reference.weight, rtol=0, atol=0)
+            torch.testing.assert_close(torch.get_rng_state(), expected_rng, rtol=0, atol=0)
+            self.assertEqual(asdict(progress), asdict(expected))
+            self.assertEqual(staged_loader.dataset.state_dict(), loader.dataset.state_dict())
+            self.assertEqual(staged_scheduler.state_dict(), scheduler.state_dict())
+            for name, value in optimizer.state_dict()["state"][0].items():
+                torch.testing.assert_close(value, staged_optimizer.state_dict()["state"][0][name], rtol=0, atol=0)
 
     def test_coordinator_starts_continuations_only_after_acquisition(self):
         events = []

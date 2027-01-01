@@ -205,7 +205,18 @@ class AcquisitionTests(unittest.TestCase):
             torch.testing.assert_close(before, torch.get_rng_state(), rtol=0, atol=0)
             self.assertEqual(metrics["val/probe_questions"], 8)
             self.assertEqual(metrics["val/probe_prefixes"], 4)
-            self.assertIn("train/probe_answer_nll", metrics)
+            self.assertIn("train/probe_answer_and_eos_nll", metrics)
+            timings = [json.loads(line) for line in
+                       (Path(directory) / "run/probe-timings.jsonl").read_text().splitlines()]
+            self.assertEqual(len(timings), 4)
+            for split in ("train", "val"):
+                for component in ("likelihood", "generation_export_scoring"):
+                    row = next(row for row in timings
+                               if row["split"] == split and row["kind"] == f"probe_{component}")
+                    self.assertEqual(row["status"], "completed")
+                    self.assertEqual(row["step"], 1)
+                    self.assertGreaterEqual(row["wall_s"], 0)
+                    self.assertEqual(metrics[f"timing/{split}_probe_{component}_wall_s"], row["wall_s"])
             root = Path(directory) / "run/probes/step-1/val"
             self.assertEqual(len(list((root / "token_traces").glob("*.json"))), 8)
             self.assertEqual(len(list((root / "memory_traces/episodes").glob("*.json.gz"))), 8)
