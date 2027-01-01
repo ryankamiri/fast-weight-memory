@@ -1,5 +1,6 @@
 import json
 
+from jaxtyping import Float
 import torch
 
 from evaluation.bridge_data import BridgeGeometry, build_bridge_example
@@ -75,7 +76,7 @@ def test_geometry_is_configurable_and_validated():
 
 def test_objective_scoring_and_summary():
     example = make_example("bridge")
-    logits = torch.zeros(1100)
+    logits: Float[torch.Tensor, "1100"] = torch.zeros(1100)
     logits[999] = 4
     logits[998] = 2
     scored = score_logits(logits, example, CharacterTokenizer())

@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 import tempfile
 
+from jaxtyping import Float
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -17,7 +18,7 @@ from tests import test_taal_state_audit as audit_tests
 class RetentionTests(unittest.TestCase):
     def test_readers_and_dual_ridge_use_train_statistics(self):
         torch.manual_seed(11)
-        x = torch.randn(64, 200)
+        x: Float[torch.Tensor, "64 200"] = torch.randn(64, 200)
         y = (x[:, 0] > 0).long()
         for kind in ("ridge", "mlp"):
             _, reader = fit_reader(x[:48], y[:48], x[48:], y[48:], classes=2,

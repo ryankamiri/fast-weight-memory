@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import time
 import modal
+from jaxtyping import Float
 import torch
 import torch.nn.functional as F
 from safetensors.torch import save_file
@@ -70,10 +71,10 @@ def train_reader(model,bank,contexts,output,progress,deadline,max_steps=128):
             batch=items[start:start+4]
             target=torch.tensor([contexts[i]['questions'][j]['answer_id'] for i,j in batch],device=device)
             logits=query_logits(model,bank,contexts,batch)
-            loss=F.cross_entropy(logits.float(),target)
+            loss: Float[torch.Tensor, ""] = F.cross_entropy(logits.float(),target)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite loss')
             (loss*len(batch)/len(items)).backward();total+=float(loss.detach())*len(batch)/len(items)
-        norm=torch.nn.utils.clip_grad_norm_(parameters,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(parameters,1.,error_if_nonfinite=True)
         optimizer.step()
         record={'step':step,'answer_nll':total,'preclip_gradient_norm':float(norm),'question_presentations':step*len(items)}
         history.append(record)

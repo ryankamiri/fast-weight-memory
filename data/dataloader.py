@@ -4,7 +4,7 @@ from functools import partial
 import json
 from pathlib import Path
 import random
-from typing import overload
+from typing import TypedDict, overload
 
 import numpy as np
 import torch
@@ -58,29 +58,54 @@ def seed_worker(worker_id):
     np.random.seed(worker_seed)
 
 
+class CausalTokens(TypedDict):
+    input_ids: Int[torch.Tensor, "B S"]
+    labels: Int[torch.Tensor, "B S"]
+
+
+class CausalBatch(CausalTokens, total=False):
+    attention_mask: Bool[torch.Tensor, "B S"]
+    write_mask: Bool[torch.Tensor, "B S"]
+    sequence_lengths: Int[torch.Tensor, "B"]
+
+
+class BridgeTokens(TypedDict):
+    input_ids: Int[torch.Tensor, "B S"]
+    target_token_ids: Int[torch.Tensor, "B"]
+    candidate_token_ids: Int[torch.Tensor, "B K"]
+    conditions: list[str]
+    query_variants: list[str]
+
+
+class BridgeBatch(BridgeTokens, total=False):
+    write_mask: Bool[torch.Tensor, "B S"]
+    labels: Int[torch.Tensor, "B S"]
+    delayed_labels: Int[torch.Tensor, "B S"]
+
+
 class CausalLMCollator:
     def __init__(self, pad_token_id=None):
         if pad_token_id is not None and (type(pad_token_id) is not int or pad_token_id < 0):
             raise ValueError("pad_token_id must be a nonnegative integer")
         self.pad_token_id = pad_token_id
 
-    def __call__(self, examples) -> dict[str, torch.Tensor]:
+    def __call__(self, examples) -> CausalBatch:
         if not examples:
             raise ValueError("A causal-LM batch must contain at least one example")
-        input_rows = []
-        label_rows = []
+        input_rows: list[Int[torch.Tensor, "S_row"]] = []
+        label_rows: list[Int[torch.Tensor, "S_row"]] = []
         for example in examples:
-            ids = torch.tensor(example["input_ids"], dtype=torch.long)
+            ids: Int[torch.Tensor, "S_row"] = torch.tensor(example["input_ids"], dtype=torch.long)
             values = example.get("labels")
             if values is None:
                 values = example["input_ids"]
-            labels = torch.tensor(values, dtype=torch.long)
-            if ids.ndim != 1 or labels.shape != ids.shape or not (labels[1:] != -100).any():
+            row_labels: Int[torch.Tensor, "S_row"] = torch.tensor(values, dtype=torch.long)
+            if ids.ndim != 1 or row_labels.shape != ids.shape or not (row_labels[1:] != -100).any():
                 raise ValueError("Each causal-LM example must match input shape and supervise a next token")
-            if not ((labels == -100) | (labels == ids)).all():
+            if not ((row_labels == -100) | (row_labels == ids)).all():
                 raise ValueError("Causal-LM labels must equal the input tokens or the ignore index")
             input_rows.append(ids)
-            label_rows.append(labels)
+            label_rows.append(row_labels)
         lengths: Int[torch.Tensor, "B"] = torch.tensor([len(row) for row in input_rows])
         if len(set(lengths.tolist())) == 1:
             return {"input_ids": torch.stack(input_rows), "labels": torch.stack(label_rows)}
@@ -110,7 +135,7 @@ class BridgeMemoryCollator:
             raise ValueError("query_fresh_writes_enabled must be boolean")
         self.query_fresh_writes_enabled = query_fresh_writes_enabled
 
-    def __call__(self, examples) -> dict[str, torch.Tensor | list[str]]:
+    def __call__(self, examples) -> BridgeBatch:
         rows = [
             list(example["input_ids"]) + [int(example["target_token_id"])]
             for example in examples
@@ -127,12 +152,12 @@ class BridgeMemoryCollator:
             raise ValueError(
                 "Bridge-memory examples in one batch must have equal candidate counts"
             )
-        input_ids = torch.tensor(rows, dtype=torch.long)
-        targets = torch.tensor(
+        input_ids: Int[torch.Tensor, "B S"] = torch.tensor(rows, dtype=torch.long)
+        targets: Int[torch.Tensor, "B"] = torch.tensor(
             [int(example["target_token_id"]) for example in examples],
             dtype=torch.long,
         )
-        batch: dict[str, torch.Tensor | list[str]] = {
+        batch: BridgeBatch = {
             "input_ids": input_ids,
             "target_token_ids": targets,
             "candidate_token_ids": torch.tensor(
@@ -143,7 +168,7 @@ class BridgeMemoryCollator:
             "query_variants": [example["query_variant"] for example in examples],
         }
         if not self.query_fresh_writes_enabled:
-            write_mask = torch.ones_like(input_ids, dtype=torch.bool)
+            write_mask: Bool[torch.Tensor, "B S"] = torch.ones_like(input_ids, dtype=torch.bool)
             for B_index, example in enumerate(examples):
                 boundary = example.get("final_query_position")
                 if type(boundary) is not int or not 0 < boundary < len(example["input_ids"]):
@@ -155,7 +180,7 @@ class BridgeMemoryCollator:
         if self.all_tokens_weight > 0:
             batch["labels"] = input_ids.clone()
         if self.delayed_answer_weight > 0:
-            delayed_labels = torch.full_like(input_ids, -100)
+            delayed_labels: Int[torch.Tensor, "B S"] = torch.full_like(input_ids, -100)
             delayed_labels[:, -1] = targets
             batch["delayed_labels"] = delayed_labels
         return batch

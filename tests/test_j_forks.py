@@ -1,3 +1,4 @@
+from jaxtyping import Float, Int
 import torch
 import pytest
 from scripts import modal_j_forks as m
@@ -14,7 +15,7 @@ def test_data():
     for s in m.SEEDS:
         assert len(m.schedule(s))==384
         assert all(m.schedule(s).count(i)==32 for i in range(12))
-    q=torch.randn(4,32,128)
+    q: Float[torch.Tensor, "4 32 128"] = torch.randn(4,32,128)
     r=m.perturb(q,torch.Generator())
     assert torch.allclose(r.norm(dim=-1),q.norm(dim=-1))
     assert torch.allclose(torch.cosine_similarity(q,r,-1),torch.full((4,32),.95))
@@ -27,8 +28,8 @@ def test_forks(tmp_path,arm):
     parent=dict(config=cfg)
     mem=m.p.build(model,cfg)
     opt=torch.optim.AdamW(mem.parameters(),lr=.0006)
-    x=torch.randint(1,38,(8,16))
-    y=torch.tensor([1,2]*4)
+    x: Int[torch.Tensor, "8 16"] = torch.randint(1,38,(8,16))
+    y: Int[torch.Tensor, "8"] = torch.tensor([1,2]*4)
     m.p.update(model,mem,opt,(x,y))
     file=tmp_path/'parent.pt'
     m.g.save(file,mem,opt,dict(steps=[1],contract=parent))

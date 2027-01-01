@@ -1,5 +1,6 @@
 """Attention references and a separately trained copy reader on study 218's data."""
 from scripts import modal_campaign172 as a, modal_binding218 as fit
+from jaxtyping import Bool, Float, Int
 from scripts.modal_campaign172 import torch,F,h,m,s,modal,time,digest,Path,json
 from scripts.modal_sweep166 import region
 import gc
@@ -31,16 +32,20 @@ def train(model,c,ds,folder,commit,mem,opt):
     for i in range(len(log),c['steps']):
         b=fit.select(ds,i,1,'all')
         rows=b['rows']
-        x=h.tensor(model,[b['ctx']])
-        q=h.tensor(model,[r0['q'] for r0 in rows])
+        x: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx']])
+        q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r0['q'] for r0 in rows])
         L=max(len(row['y']) for row in rows)
-        y=h.tensor(model,[row['y']+[-100]*(L-len(row['y'])) for row in rows])
+        y: Int[torch.Tensor, "R S_target"] = h.tensor(
+            model, [row["y"] + [-100] * (L - len(row["y"])) for row in rows]
+        )
         opt.zero_grad(set_to_none=True)
         mat,_,_=a.encode(model,mem,r,x)
         z=a.logits(model,mem,r,(mat.expand(len(rows),-1,-1,-1),None,None),q,y[:,:-1].clamp_min(0),L)
-        loss=F.cross_entropy(z.flatten(0,1),y.flatten())
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z.flatten(0,1),y.flatten())
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         watched=mem[0].head167[-1].weight
         old=watched.detach().clone()
         opt.step()
@@ -59,9 +64,9 @@ def train(model,c,ds,folder,commit,mem,opt):
 def generate(model,r,mode,b,mem=None,verify=False):
     dev=model.device
     win=512 if mode=='rolling-512' else None
-    x=h.tensor(model,[b['ctx']])
+    x: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx']])
     row=b['rows'][0]
-    q=h.tensor(model,[row['q']])
+    q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[row['q']])
     if dev.type=='cuda':torch.cuda.reset_peak_memory_stats()
     start=now(dev)
     if mem is not None:
@@ -71,8 +76,10 @@ def generate(model,r,mode,b,mem=None,verify=False):
         cache=None
         for off in range(0,x.size(1),512):
             block=x[:,off:off+512]
-            mask=region(min(win,off)+block.size(1),win,dev)[:,:,-block.size(1):] if win else None
-            pos=torch.arange(off,off+block.size(1),device=dev)[None]
+            mask: Bool[torch.Tensor, "1 1 S S_kv"] | None = (
+                region(min(win, off) + block.size(1), win, dev)[:, :, -block.size(1) :] if win else None
+            )
+            pos: Int[torch.Tensor, "1 S"] = torch.arange(off,off+block.size(1),device=dev)[None]
             cache=model.model(input_ids=block,past_key_values=cache,attention_mask=mask,position_ids=pos,use_cache=True).past_key_values
             if win:
                 for layer in cache.layers:
@@ -83,7 +90,7 @@ def generate(model,r,mode,b,mem=None,verify=False):
     ids=[]
     for j in range(9):
         if mem is not None:
-            z=a.logits(model,mem,r,st,q,h.tensor(model,[ids]),1)[0,-1]
+            z: Float[torch.Tensor, "vocab_size"] = a.logits(model,mem,r,st,q,h.tensor(model,[ids]),1)[0,-1]
         else:
             cur=q if not j else h.tensor(model,[ids[-1:]])
             off=x.size(1)+(q.size(1)+j-1 if j else 0)
@@ -97,7 +104,7 @@ def generate(model,r,mode,b,mem=None,verify=False):
                     layer.values=layer.values[:,:,-win:].clone()
             z=out.logits[0,-1]
             if verify:
-                full=h.tensor(model,[b['ctx']+row['q']+ids])
+                full: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx']+row['q']+ids])
                 ref=model(input_ids=full,attention_mask=region(full.size(1),win,dev) if win else None,use_cache=False,logits_to_keep=1).logits[0,-1]
                 torch.testing.assert_close(z,ref,atol=1e-4,rtol=1e-4)
         assert z.isfinite().all()

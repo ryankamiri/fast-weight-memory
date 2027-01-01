@@ -1,5 +1,6 @@
 """No-copy control versus explicit write-position signals."""
 from scripts import modal_neural169 as n
+from jaxtyping import Float
 from scripts.modal_neural169 import torch,F,modal,random,Path,time,json,digest,u,s,m
 NAME='taal-170-position'
 app=modal.App(NAME,include_source=False)
@@ -27,7 +28,15 @@ def gen(tok,mode,d,i,dev=False):
     return out
 def work(model,c,p,tok,commit,ck,small=False):
     g,w=n.gen,n.write
-    vec=F.normalize(torch.randn(128,model.config.hidden_size,device=model.device,generator=torch.Generator(device=model.device).manual_seed(17001)),dim=-1)
+    vec: Float[torch.Tensor, "128 D_model"] = F.normalize(
+        torch.randn(
+            128,
+            model.config.hidden_size,
+            device=model.device,
+            generator=torch.Generator(device=model.device).manual_seed(17001),
+        ),
+        dim=-1,
+    )
     def hook(module,args,x):
         return x+c['strength']*x.detach().norm(dim=-1,keepdim=True)*vec[None,:x.size(1)]
     def write(model,mem,x,chunk):

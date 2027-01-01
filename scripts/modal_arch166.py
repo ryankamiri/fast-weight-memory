@@ -1,5 +1,6 @@
 """Matched MoNe-style and ordered-copy stopping comparisons with study 159."""
 from scripts import modal_locked162 as lock
+from jaxtyping import Float
 from scripts.modal_locked162 import w, m, h, s, u, torch, modal, Path, time, json
 from torch.nn import functional as F
 
@@ -18,7 +19,7 @@ def setup(model, c):
             layer.cfg.update(delta=False, clean=False)
     elif c['variant'] == 'stop':
         # Each feature is the current output step, with no supplied answer length.
-        p = torch.nn.Parameter(torch.zeros(10,device=model.device))
+        p: Float[torch.Tensor, "10"] = torch.nn.Parameter(torch.zeros(10,device=model.device))
         mem[0].register_parameter('stop_position',p)
         opt.add_param_group(dict(params=[p],peak=.02,lr=.02,weight_decay=0.))
     else:
@@ -68,7 +69,9 @@ def fit(model, c, data, p, commit):
         values=F.cross_entropy(z[0],y[0],reduction='none')
         loss=values.mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         watched=mem[-1].initial if c['variant']=='mone' else mem[0].copy_path.where.weight
         old=watched.detach().clone()
         opt.step()

@@ -6,6 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 import io
 
+from jaxtyping import Float, Int
 import torch
 from datasets import Dataset
 from unittest.mock import patch
@@ -36,7 +37,7 @@ class EarlyStateAccessTests(unittest.TestCase):
     @torch.inference_mode()
     def test_read_masks_preserve_frozen_states_and_record_disabled_layers(self):
         own = self.model.prefill(torch.tensor([[1, 2, 3, 4, 5]]))
-        query = torch.tensor([[6, 7]])
+        query: Int[torch.Tensor, "1 2"] = torch.tensor([[6, 7]])
         for read_layers in (None, (), (0,), (1,)):
             state = fork_session_state(own.state, own.state.memory_states)
             recorder = TaalTraceRecorder(self.model, [0, 1], 2)
@@ -166,9 +167,11 @@ class EarlyStateAccessTests(unittest.TestCase):
         leaked = [*rows, {**rows[0], "example_id": "leak", "probe_split": "test"}]
         with self.assertRaisesRegex(ValueError, "leakage"):
             validate_splits(leaked)
-        labels = torch.tensor([row["target_token_id"] for row in rows])
-        informative = torch.nn.functional.one_hot(labels, 4).float().unsqueeze(1)
-        constant = torch.zeros_like(informative)
+        labels: Int[torch.Tensor, "N"] = torch.tensor([row["target_token_id"] for row in rows])
+        informative: Float[torch.Tensor, "N 1 4"] = (
+            torch.nn.functional.one_hot(labels, 4).float().unsqueeze(1)
+        )
+        constant: Float[torch.Tensor, "N 1 4"] = torch.zeros_like(informative)
         features = {"label": StateFeatures(informative, constant), "initial": StateFeatures(constant, constant)}
         summary, readouts = fit_probes(rows, features, groups={"layer-0": [0]}, strengths=[0.1, 1], shuffled_controls=5, seed=73)
         self.assertEqual(summary["probes"]["label/layer-0/weights"]["test_accuracy"], 1)

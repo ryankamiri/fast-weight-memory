@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from contextlib import nullcontext
 
+from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from transformers import Qwen3Config
@@ -19,7 +20,7 @@ from training.train import configure_trainable_parameters
 class CausalLMTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(17)
-        self.ids = torch.randint(0, 40, (2, 13))
+        self.ids: Int[torch.Tensor, "2 13"] = torch.randint(0, 40, (2, 13))
 
     def config(self, **kwargs):
         return TTCDQwen3Config(
@@ -37,7 +38,7 @@ class CausalLMTests(unittest.TestCase):
         self.assertIsInstance(result, TTCDQwen3CausalLMOutput)
         self.assertNotIsInstance(result, TTCDQwen3BridgeMemoryOutput)
         reference_logits = model.lm_head(result.hidden_states[-1])
-        expected = F.cross_entropy(
+        expected: Float[torch.Tensor, ""] = F.cross_entropy(
             reference_logits[:, :-1].float().reshape(-1, 40), labels[:, 1:].reshape(-1),
         )
         torch.testing.assert_close(result.loss, expected)
@@ -77,10 +78,10 @@ class CausalLMTests(unittest.TestCase):
         )
         self.assertIsInstance(result, TTCDQwen3BridgeMemoryOutput)
         logits = model.lm_head(result.hidden_states[-1]).float()
-        all_expected = F.cross_entropy(
+        all_expected: Float[torch.Tensor, ""] = F.cross_entropy(
             logits[:, :-1].reshape(-1, 40), labels[:, 1:].reshape(-1),
         )
-        delayed_expected = F.cross_entropy(
+        delayed_expected: Float[torch.Tensor, ""] = F.cross_entropy(
             logits[:, :-1].reshape(-1, 40), delayed[:, 1:].reshape(-1),
         )
         torch.testing.assert_close(result.all_token_loss, all_expected)
@@ -225,7 +226,9 @@ class CausalLMTests(unittest.TestCase):
                     with context:
                         result = fused(ids, labels=labels)
                         logits = reference(ids).logits
-                        expected = F.cross_entropy(logits[:, :-1].float().reshape(-1, 40), labels[:, 1:].reshape(-1))
+                        expected: Float[torch.Tensor, ""] = F.cross_entropy(
+                            logits[:, :-1].float().reshape(-1, 40), labels[:, 1:].reshape(-1)
+                        )
                     self.assertIsNone(result.logits)
                     self.assertEqual(head_calls, [])
                     torch.testing.assert_close(result.loss, expected, atol=2e-3, rtol=2e-3)

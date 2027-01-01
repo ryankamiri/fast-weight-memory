@@ -3,6 +3,7 @@ import json
 import math
 from types import MethodType
 import torch
+from jaxtyping import Bool, Float, Int
 import torch.nn.functional as F
 
 VALUES=('bronze','candle','coral','star','green','castle','cedar','maple')
@@ -96,7 +97,18 @@ class WeightCapture:
             original=memory._process_chunk
             self.originals[layer]=original
             def wrap(original,layer):
-                def process(memory,state,queries,keys,values,inputs,write_mask,output_dtype,controls=None):
+                def process(
+                    memory,
+                    state,
+                    queries: Float[torch.Tensor, "B C D"],
+                    keys: Float[torch.Tensor, "B C D"],
+                    values: Float[torch.Tensor, "B C D"],
+                    inputs: Float[torch.Tensor, "B C D"],
+                    write_mask: Bool[torch.Tensor, "B C"],
+                    output_dtype,
+                    controls=None,
+                ):
+                    out: Float[torch.Tensor, "B C D"]
                     out,after=original(state,queries,keys,values,inputs,write_mask,output_dtype,controls)
                     self.counts[layer]+=queries.shape[1]
                     if self.counts[layer]==self.near_end:
@@ -111,14 +123,16 @@ class WeightCapture:
         if error_type is None and len(self.near)!=len(self.originals):raise ValueError('Missing near-fact snapshot')
 
 
-def capture_features(model,contexts):
+def capture_features(model, contexts) -> dict[str, Float[torch.Tensor, "N L P"]]:
     near_ends={math.ceil((max(b for a,b in c['fact_spans'])+8)/8)*8 for c in contexts}
     lengths={len(c['prefix_ids']) for c in contexts}
     if len(near_ends)!=1 or len(lengths)!=1:raise ValueError('Group equal lengths and commit boundaries')
-    ids=torch.tensor([c['prefix_ids'] for c in contexts],device=next(model.parameters()).device)
+    ids: Int[torch.Tensor, "N S_prefix"] = torch.tensor(
+        [c["prefix_ids"] for c in contexts], device=next(model.parameters()).device
+    )
     with torch.inference_mode(),WeightCapture(model,next(iter(near_ends))) as capture:
         out=model.prefill(ids)
-    late={}
+    late: dict[str, Float[torch.Tensor, "N P"]] = {}
     for layer,state in out.state.memory_states.items():
         if state.pending_count!=0:raise ValueError('Question must follow a completed memory chunk')
         late[layer]=torch.cat([v.detach().flatten(1).cpu() for k,v in sorted(state.weights.items())],dim=1)
@@ -126,49 +140,57 @@ def capture_features(model,contexts):
             'late':torch.stack([late[l] for l in sorted(late)],dim=1)}
 
 
-def state_gram(features,train_indices,device='cpu'):
+def state_gram(
+    features: Float[torch.Tensor, "N L P"], train_indices, device="cpu"
+) -> tuple[Float[torch.Tensor, "N N"], list[float]]:
     """Train-only per-coordinate centering and one RMS scale per layer."""
     n,layers,width=features.shape
-    gram=torch.zeros(n,n,dtype=torch.float64,device=device)
+    gram: Float[torch.Tensor, "N N"] = torch.zeros(n,n,dtype=torch.float64,device=device)
     scales=[]
     for layer in range(layers):
-        x=features[:,layer].to(device=device,dtype=torch.float64)
-        mean=x[train_indices].mean(0)
+        x: Float[torch.Tensor, "N P"] = features[:,layer].to(device=device,dtype=torch.float64)
+        mean: Float[torch.Tensor, "P"] = x[train_indices].mean(0)
         x=x-mean
-        scale=x[train_indices].square().mean().sqrt().clamp_min(1e-12)
+        scale: Float[torch.Tensor, ""] = x[train_indices].square().mean().sqrt().clamp_min(1e-12)
         scales.append(float(scale))
         x=x/scale
         gram+=x@x.T/(layers*width)
     return gram.cpu(),scales
 
 
-def kernel_matrix(gram,kind,width=1.):
+def kernel_matrix(gram: Float[torch.Tensor, "N N"], kind, width=1.0) -> Float[torch.Tensor, "N N"]:
     if kind=='linear':return gram
-    distance=(gram.diag()[:,None]+gram.diag()[None,:]-2*gram).clamp_min(0)
+    distance: Float[torch.Tensor, "N N"] = (gram.diag()[:,None]+gram.diag()[None,:]-2*gram).clamp_min(0)
     return torch.exp(-distance/(2*width))
 
 
-def scores_from_kernel(kernel,train_indices,labels,alpha):
-    tr=torch.tensor(train_indices,dtype=torch.long)
-    y=F.one_hot(labels[tr],8).double().flatten(1)
-    prior=y.mean(0)
-    coef=torch.linalg.solve(kernel[tr][:,tr]+alpha*torch.eye(len(tr),dtype=torch.float64),y-prior)
+def scores_from_kernel(
+    kernel: Float[torch.Tensor, "N N"], train_indices, labels: Int[torch.Tensor, "N 2"], alpha
+) -> Float[torch.Tensor, "N 2 8"]:
+    tr: Int[torch.Tensor, "N_train"] = torch.tensor(train_indices,dtype=torch.long)
+    y: Float[torch.Tensor, "N_train 16"] = F.one_hot(labels[tr],8).double().flatten(1)
+    prior: Float[torch.Tensor, "16"] = y.mean(0)
+    coef: Float[torch.Tensor, "N_train 16"] = torch.linalg.solve(
+        kernel[tr][:, tr] + alpha * torch.eye(len(tr), dtype=torch.float64), y - prior
+    )
     return (kernel[:,tr]@coef+prior).reshape(-1,2,8)
 
 
-def metrics(scores,labels,contexts,indices):
+def metrics(scores: Float[torch.Tensor, "N 2 8"], labels: Int[torch.Tensor, "N 2"], contexts, indices):
     indices=list(indices)
-    pred=scores[indices].argmax(-1)
-    full=torch.full_like(labels,-1)
+    pred: Int[torch.Tensor, "N_eval 2"] = scores[indices].argmax(-1)
+    full: Int[torch.Tensor, "N 2"] = torch.full_like(labels,-1)
     full[indices]=pred
     return prediction_metrics(full,labels,contexts,indices)
 
 
-def prediction_metrics(predictions,labels,contexts,indices):
+def prediction_metrics(
+    predictions: Int[torch.Tensor, "N 2"], labels: Int[torch.Tensor, "N 2"], contexts, indices
+):
     indices=list(indices)
-    pred=predictions[indices]
-    truth=labels[indices]
-    good=pred==truth
+    pred: Int[torch.Tensor, "N_eval 2"] = predictions[indices]
+    truth: Int[torch.Tensor, "N_eval 2"] = labels[indices]
+    good: Bool[torch.Tensor, "N_eval 2"] = pred==truth
     families={contexts[i]['family'] for i in indices}
     complete=0
     for family in families:
@@ -179,19 +201,21 @@ def prediction_metrics(predictions,labels,contexts,indices):
             'predictions':pred.tolist()}
 
 
-def fit_reader(gram,labels,contexts):
+def fit_reader(gram: Float[torch.Tensor, "N N"], labels: Int[torch.Tensor, "N 2"], contexts):
     train=[i for i,c in enumerate(contexts) if c['split']=='train']
     val=[i for i,c in enumerate(contexts) if c['split']=='val']
     test=[i for i,c in enumerate(contexts) if c['split']=='test']
-    train_distance=(gram.diag()[train,None]+gram.diag()[None,train]-2*gram[train][:,train]).clamp_min(0)
-    positive=train_distance[train_distance>1e-10]
+    train_distance: Float[torch.Tensor, "N_train N_train"] = (
+        gram.diag()[train, None] + gram.diag()[None, train] - 2 * gram[train][:, train]
+    ).clamp_min(0)
+    positive: Float[torch.Tensor, "N_positive"] = train_distance[train_distance>1e-10]
     base=float(positive.median()) if len(positive) else 1.
     candidates=[]
     for kind,widths in [('linear',[1.]),('rbf',[base*.5,base,base*2])]:
         for width in widths:
-            kernel=kernel_matrix(gram,kind,width)
+            kernel: Float[torch.Tensor, "N N"] = kernel_matrix(gram,kind,width)
             for alpha in (1e-4,1e-3,.01,.1,1.,10.):
-                scores=scores_from_kernel(kernel,train,labels,alpha)
+                scores: Float[torch.Tensor, "N 2 8"] = scores_from_kernel(kernel,train,labels,alpha)
                 # Selection never reads held-out labels or held-out scores.
                 measure=metrics(scores,labels,contexts,val)
                 candidates.append((measure['complete_families'],measure['both_keys'],measure['correct'],
@@ -202,14 +226,16 @@ def fit_reader(gram,labels,contexts):
     scores=scores_from_kernel(kernel,train,labels,alpha)
     report={'selected':{'kind':kind,'width':width,'alpha':alpha},'validation_candidates':len(candidates),
             'splits':{s:metrics(scores,labels,contexts,idx) for s,idx in [('train',train),('val',val),('test',test)]}}
-    shuffled=labels.clone()
-    permutation=torch.randperm(len(train),generator=torch.Generator().manual_seed(73))
+    shuffled: Int[torch.Tensor, "N 2"] = labels.clone()
+    permutation: Int[torch.Tensor, "N_train"] = torch.randperm(
+        len(train), generator=torch.Generator().manual_seed(73)
+    )
     shuffled[train]=labels[torch.tensor(train)[permutation]]
-    control=scores_from_kernel(kernel,train,shuffled,alpha)
+    control: Float[torch.Tensor, "N 2 8"] = scores_from_kernel(kernel,train,shuffled,alpha)
     report['shuffled_train_labels']=metrics(control,labels,contexts,test)
     lookup={(c['family'],c['assignment_index'],tuple(c['fact_order'])):i for i,c in enumerate(contexts)}
     donors=[lookup[(contexts[i]['family'],1-contexts[i]['assignment_index'],tuple(contexts[i]['fact_order']))] for i in test]
-    donor_scores=scores[donors]
+    donor_scores: Float[torch.Tensor, "N_test 2 8"] = scores[donors]
     report['matched_opposite_state']={'original_answer_correct':int((donor_scores.argmax(-1)==labels[test]).sum()),
                                      'donor_answer_correct':int((donor_scores.argmax(-1)==labels[donors]).sum()),
                                      'questions':2*len(test)}

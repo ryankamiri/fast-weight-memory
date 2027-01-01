@@ -1,3 +1,4 @@
+from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from tests.test_qwen_heads import fixture
@@ -9,8 +10,8 @@ def test_equation():
     w=tuple(torch.randn(2,4,8,8,dtype=torch.double,requires_grad=True) for _ in range(3))
     mu=tuple(torch.randn_like(t) for t in w)
     k,v=[torch.randn(2,4,7,8,dtype=torch.double) for _ in range(2)]
-    eta=torch.rand(2,4,7,1,dtype=torch.double)
-    beta=torch.rand(2,4,1,1,dtype=torch.double)
+    eta: Float[torch.Tensor, "2 4 7 1"] = torch.rand(2,4,7,1,dtype=torch.double)
+    beta: Float[torch.Tensor, "2 4 1 1"] = torch.rand(2,4,1,1,dtype=torch.double)
     grad=torch.autograd.grad(-(m.read(k,w)*v*eta).sum()/7,w)
     new,velocity=m.step(w,mu,k,v,eta,beta)
     for i in range(3):
@@ -22,8 +23,8 @@ def test_learning(tmp_path):
     model,_,_=fixture('shared')
     mem=m.build(model,617)
     opt=s.optim(mem)
-    x=torch.randint(1,38,(8,24))
-    y=torch.arange(1,9)
+    x: Int[torch.Tensor, "8 24"] = torch.randint(1,38,(8,24))
+    y: Int[torch.Tensor, "8"] = torch.arange(1,9)
     for i in (1,2):
         s.update(model,mem,opt,x,y,i,16)
     assert all(t.grad is not None and t.grad.isfinite().all() for t in mem.parameters())

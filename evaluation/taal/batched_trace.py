@@ -1,5 +1,8 @@
 """Per-session traces for equal-length batched prefill and decoding."""
+from jaxtyping import Bool, Float
 from contextlib import AbstractContextManager
+
+import torch
 
 from architectures.titans.state import NeuralMemoryState
 from evaluation.taal.trace_export import _LayerRecorder, _TraceBuffer
@@ -46,7 +49,15 @@ class _LayerMultiplexer:
             if enabled:
                 recorder.begin_call(text_length=text_length, persistent_count=persistent_count)
 
-    def record_write(self, before, token_gradients, after, write_mask, write_strength, updates_enabled=True):
+    def record_write(
+        self,
+        before,
+        token_gradients: dict[str, Float[torch.Tensor, "B C *param"]],
+        after,
+        write_mask: Bool[torch.Tensor, "B C"],
+        write_strength: Float[torch.Tensor, "B C"],
+        updates_enabled=True,
+    ):
         if write_mask.shape[0] != len(self.recorders):
             raise ValueError('Trace B differs from the model batch')
         for lane, recorder in enumerate(self.recorders):
@@ -57,7 +68,13 @@ class _LayerMultiplexer:
                     _observed_lane_state(after, lane), write_mask[lane:lane + 1],
                     write_strength[lane:lane + 1], updates_enabled=updates_enabled)
 
-    def record_reads(self, incoming, injection, read_scale, residual_gate):
+    def record_reads(
+        self,
+        incoming: Float[torch.Tensor, "B S D_model"],
+        injection: Float[torch.Tensor, "B S D_model"],
+        read_scale,
+        residual_gate: Float[torch.Tensor, ""],
+    ):
         if incoming.shape[0] != len(self.recorders):
             raise ValueError('Trace B differs from the model batch')
         for lane, recorder in enumerate(self.recorders):

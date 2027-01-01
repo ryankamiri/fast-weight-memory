@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Int
 import torch
 import yaml
 
@@ -51,7 +52,7 @@ class TaalLayerAttributionTests(unittest.TestCase):
         model = fixtures.TaalQueryLayerReadTests.model()
         a = model.prefill(torch.tensor([[1, 2, 3, 4, 5, 6]]), execution_block_size=3).state
         b = model.prefill(torch.tensor([[1, 9, 3, 4, 5, 6]]), execution_block_size=3).state
-        query = torch.tensor([[7, 8, 9]])
+        query: Int[torch.Tensor, "1 3"] = torch.tensor([[7, 8, 9]])
         states = {"own": a.memory_states, "donor": b.memory_states}
         references, outputs, traces = {}, {}, {}
         for name, memory in states.items():

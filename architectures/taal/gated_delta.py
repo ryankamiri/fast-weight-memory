@@ -54,19 +54,22 @@ def gated_delta_rule(
         raise ValueError("value/state shapes must agree")
     if S == 0:
         raise ValueError("The gated delta recurrence requires at least one token")
-    outputs = []
+    outputs: list[Float32[torch.Tensor, "B C D_value"]] = []
     for start in range(0, S, block_size):
         end = min(start + block_size, S)
+        q: Float32[torch.Tensor, "B C D_key"]
+        k: Float32[torch.Tensor, "B C D_key"]
+        v: Float32[torch.Tensor, "B C D_value"]
         q, k, v = queries[:, start:end] / math.sqrt(D), keys[:, start:end], values[:, start:end]
-        b = beta[:, start:end, None]
-        g = log_decay[:, start:end].cumsum(dim=1)
+        b: Float32[torch.Tensor, "B C 1"] = beta[:, start:end, None]
+        g: Float32[torch.Tensor, "B C"] = log_decay[:, start:end].cumsum(dim=1)
         C = end - start
         # Only past-to-present decays are exponentiated, avoiding overflow in
         # the unused upper triangle when forgetting is strong.
-        decay = (g[:, :, None] - g[:, None, :]).tril().exp().tril()
-        transition = (b * (k @ k.transpose(-1, -2)) * decay).tril(diagonal=-1)
+        decay: Float32[torch.Tensor, "B C C"] = (g[:, :, None] - g[:, None, :]).tril().exp().tril()
+        transition: Float32[torch.Tensor, "B C C"] = (b * (k @ k.transpose(-1, -2)) * decay).tril(diagonal=-1)
         transition = transition + torch.eye(C, dtype=k.dtype, device=k.device)
-        rhs = b * (v - g.exp().unsqueeze(-1) * (k @ matrix))
+        rhs: Float32[torch.Tensor, "B C D_value"] = b * (v - g.exp().unsqueeze(-1) * (k @ matrix))
         updates: Float32[torch.Tensor, "B C D_value"] = torch.linalg.solve_triangular(
             transition, rhs, upper=False, unitriangular=True
         )
@@ -90,9 +93,9 @@ class GatedDeltaAdapter(nn.Module):
         self.value_conv = CausalDepthwiseConv1d(memory_dim, conv_kernel_size)
         self.output_projection = nn.Linear(memory_dim, model_dim, bias=False)
         self.output_norm = nn.RMSNorm(memory_dim, eps=1e-6)
-        self.A_log = nn.Parameter(torch.empty(()))
-        self.dt_bias = nn.Parameter(torch.empty(()))
-        self.residual_gate = nn.Parameter(torch.zeros(()))
+        self.A_log: Float[torch.Tensor, ""] = nn.Parameter(torch.empty(()))
+        self.dt_bias: Float[torch.Tensor, ""] = nn.Parameter(torch.empty(()))
+        self.residual_gate: Float[torch.Tensor, ""] = nn.Parameter(torch.zeros(()))
         self.reset_controls()
         self.reads_enabled = True
 
@@ -124,18 +127,30 @@ class GatedDeltaAdapter(nn.Module):
             raise TypeError("Gated DeltaNet requires GatedDeltaState")
         if state.matrix.shape != (B, self.memory_dim, self.memory_dim):
             raise ValueError("Gated delta state must match this batch and memory width")
+        q: Float[torch.Tensor, "B S D"]
+        q_history: Float[torch.Tensor, "B D S_history"]
         q, q_history = self.query_conv(self.query_projection(inputs), state.query_conv_history)
+        k: Float[torch.Tensor, "B S D"]
+        k_history: Float[torch.Tensor, "B D S_history"]
         k, k_history = self.key_conv(self.key_projection(inputs), state.key_conv_history)
+        v: Float[torch.Tensor, "B S D"]
+        v_history: Float[torch.Tensor, "B D S_history"]
         v, v_history = self.value_conv(self.value_projection(inputs), state.value_conv_history)
         q, k = F.normalize(F.silu(q).float(), dim=-1), F.normalize(F.silu(k).float(), dim=-1)
         v = F.silu(v).float()
-        beta = self.beta_projection(inputs).float().squeeze(-1).sigmoid()
-        log_decay = -self.A_log.float().exp() * F.softplus(self.decay_projection(inputs).float().squeeze(-1) + self.dt_bias.float())
+        beta: Float32[torch.Tensor, "B S"] = self.beta_projection(inputs).float().squeeze(-1).sigmoid()
+        log_decay: Float32[torch.Tensor, "B S"] = -self.A_log.float().exp() * F.softplus(
+            self.decay_projection(inputs).float().squeeze(-1) + self.dt_bias.float()
+        )
         if write_mask is not None:
             if write_mask.shape != (B, S) or write_mask.dtype != torch.bool:
                 raise ValueError("write_mask must be bool[B, S]")
             beta = beta * write_mask
+        read: Float32[torch.Tensor, "B S D"]
+        matrix: Float32[torch.Tensor, "B D D"]
         read, matrix = gated_delta_rule(q, k, v, beta, log_decay, state.matrix)
-        correction = self.output_projection(self.output_norm(read.to(inputs.dtype)) * F.silu(self.output_gate(inputs)))
+        correction: Float[torch.Tensor, "B S D_model"] = self.output_projection(
+            self.output_norm(read.to(inputs.dtype)) * F.silu(self.output_gate(inputs))
+        )
         scale = memory_read_scale if self.reads_enabled else 0.0
         return inputs + scale * self.residual_gate.tanh() * correction, GatedDeltaState(matrix, q_history, k_history, v_history)

@@ -2,6 +2,7 @@ import math
 import tempfile
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 from transformers import Qwen3ForCausalLM
 
@@ -22,22 +23,26 @@ class GatedDeltaTests(unittest.TestCase):
 
     def test_block_rule_matches_independent_recurrence_and_derivatives(self):
         B, S, D, V = 2, 13, 5, 3
+        q: Float[torch.Tensor, "B S D"]
+        k: Float[torch.Tensor, "B S D"]
         q, k = (torch.nn.functional.normalize(torch.randn(B, S, D), dim=-1).requires_grad_() for _ in range(2))
-        v = torch.randn(B, S, V, requires_grad=True)
-        beta = torch.rand(B, S, requires_grad=True)
-        decay = (-torch.rand(B, S)).requires_grad_()
-        initial = torch.randn(B, D, V, requires_grad=True)
+        v: Float[torch.Tensor, "B S V"] = torch.randn(B, S, V, requires_grad=True)
+        beta: Float[torch.Tensor, "B S"] = torch.rand(B, S, requires_grad=True)
+        decay: Float[torch.Tensor, "B S"] = (-torch.rand(B, S)).requires_grad_()
+        initial: Float[torch.Tensor, "B D V"] = torch.randn(B, D, V, requires_grad=True)
         params = (q, k, v, beta, decay, initial)
-        state = initial
+        state: Float[torch.Tensor, "B D V"] = initial
         expected = []
         for t in range(S):
             state = decay[:, t, None, None].exp() * state
-            error = v[:, t] - (k[:, t, None, :] @ state).squeeze(1)
+            error: Float[torch.Tensor, "B V"] = v[:, t] - (k[:, t, None, :] @ state).squeeze(1)
             state = state + k[:, t, :, None] * (beta[:, t, None] * error)[:, None, :]
             expected.append((q[:, t, None, :] @ state).squeeze(1) / D ** 0.5)
         expected = torch.stack(expected, dim=1)
         expected_grads = torch.autograd.grad(expected.square().sum() + state.square().sum(), params, retain_graph=True)
         for block in (1, 4, 64):
+            actual: Float[torch.Tensor, "B S V"]
+            final: Float[torch.Tensor, "B D V"]
             actual, final = gated_delta_rule(*params, block_size=block)
             torch.testing.assert_close(actual, expected, atol=2e-6, rtol=2e-5)
             torch.testing.assert_close(final, state, atol=2e-6, rtol=2e-5)
@@ -48,7 +53,7 @@ class GatedDeltaTests(unittest.TestCase):
     def test_short_convolution_streaming_batch_independence_and_no_state_mutation(self):
         layer = GatedDeltaAdapter(12, 6, 4)
         layer.residual_gate.data.fill_(0.4)
-        inputs = torch.randn(2, 19, 12)
+        inputs: Float[torch.Tensor, "2 19 12"] = torch.randn(2, 19, 12)
         expected, final = layer(inputs)
         state, pieces = None, []
         for start, end in ((0, 3), (3, 11), (11, 19)):
@@ -76,7 +81,7 @@ class GatedDeltaTests(unittest.TestCase):
         model = TaalQwen3ForCausalLM(config)
         parameters = configure_trainable_parameters(model, "taal_only")
         model.model.layers[0].taal.residual_gate.data.fill_(0.1)
-        ids = torch.randint(0, config.vocab_size, (2, 13))
+        ids: Int[torch.Tensor, "2 13"] = torch.randint(0, config.vocab_size, (2, 13))
         model.gradient_checkpointing_enable({"use_reentrant": False})
         result = model(ids, labels=ids)
         result.loss.backward()
@@ -115,7 +120,7 @@ class GatedDeltaTests(unittest.TestCase):
             execution_precision="fp32", max_persistent_kv_tokens=0)
         model = TaalQwen3ForCausalLM(config).eval()
         model.model.layers[0].taal.residual_gate.data.fill_(0.2)
-        ids = torch.randint(0, config.vocab_size, (2, 139))
+        ids: Int[torch.Tensor, "2 139"] = torch.randint(0, config.vocab_size, (2, 139))
         with torch.inference_mode():
             reference = model(ids).logits
             for block_size in (1, 8, 128):

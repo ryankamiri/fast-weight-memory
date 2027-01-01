@@ -4,6 +4,7 @@ import copy
 import unittest
 from dataclasses import asdict
 
+from jaxtyping import Int
 import torch
 from test_chunk8_lr_resume import assert_tree_equal
 from test_ruler_gradient_distance import fixture
@@ -20,7 +21,7 @@ class PrefactResetTests(unittest.TestCase):
         self.model.eval()
 
     def test_complete_reset_preserves_cache_and_does_not_alias(self):
-        ids = torch.tensor([self.rows[0]["prompt_input_ids"][:48]])
+        ids: Int[torch.Tensor, "1 S"] = torch.tensor([self.rows[0]["prompt_input_ids"][:48]])
         before = ids.clone()
         with torch.inference_mode():
             state = self.model.prefill(ids[:, :24], execution_block_size=128).state

@@ -11,7 +11,7 @@ class StaticResidualAdapter(nn.Module):
         super().__init__()
         self.projection_in = nn.Linear(model_dim, width, bias=False)
         self.projection_out = nn.Linear(width, model_dim, bias=False)
-        self.residual_gate = nn.Parameter(torch.zeros(()))
+        self.residual_gate: Float[torch.Tensor, ""] = nn.Parameter(torch.zeros(()))
 
     def forward(self, inputs: Float[torch.Tensor, "B S D_model"]) -> Float[torch.Tensor, "B S D_model"]:
         values: Float[torch.Tensor, "B S D_adapter"] = F.silu(self.projection_in(inputs))

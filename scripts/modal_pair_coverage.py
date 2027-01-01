@@ -4,6 +4,7 @@ from pathlib import Path
 import time
 from collections import Counter
 import modal
+from jaxtyping import Float, Int
 import torch
 from safetensors.torch import load_file
 from transformers import AutoTokenizer
@@ -47,13 +48,13 @@ def panel(small,wide,arm):
 def measure(cs,split,forward):
     idx=[i for i,c in enumerate(cs) if c['split']==split]
     items=[(i,j) for i in idx for j in (0,1)]
-    labels=torch.tensor([c['labels'] for c in cs])
-    pred=torch.full_like(labels,-1)
+    labels: Int[torch.Tensor, "B S"] = torch.tensor([c['labels'] for c in cs])
+    pred: Int[torch.Tensor, "B S"] = torch.full_like(labels,-1)
     tokens=[]
     with torch.no_grad():
         for start in range(0,len(items),4):
             batch=items[start:start+4]
-            scores=forward(batch).float()
+            scores: Float[torch.Tensor, "B vocab_size"] = forward(batch).float()
             assert torch.isfinite(scores).all()
             for (i,j),s in zip(batch,scores):
                 q=cs[i]['questions']

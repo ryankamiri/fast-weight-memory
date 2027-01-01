@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from jaxtyping import Bool, Float
 import torch
 from transformers import AutoTokenizer
 import yaml
@@ -119,14 +120,22 @@ def acquisition_rows(model, own: AcquisitionRecord, donor: AcquisitionRecord) ->
     for layer, write in own.label_writes.items():
         memory = model.model.layers[layer].taal.neural_memory
         before = clone_memory_states(write.before, model.device)[layer]
+        keys: Float[torch.Tensor, "1 1 D"]
+        values: Float[torch.Tensor, "1 1 D"]
+        inputs: Float[torch.Tensor, "1 1 D"]
+        mask: Bool[torch.Tensor, "1 1"]
         keys, values, inputs, mask = [value.to(model.device)
                                     for value in (write.keys, write.values, write.inputs, write.mask)]
         B, C, D = keys.shape
         if (B, C) != (1, 1):
             raise ValueError("Immediate acquisition requires B=C=1")
-        strength = memory.write_strength_projection(inputs).sigmoid().reshape(B, C).float()
+        strength: Float[torch.Tensor, "1 1"] = (
+            memory.write_strength_projection(inputs).sigmoid().reshape(B, C).float()
+        )
         strength = torch.where(mask, strength, 0.0)
-        gradient = memory._chunk_gradient(before.weights, keys, values, strength).chunk_gradients
+        gradient: dict[str, Float[torch.Tensor, "1 *param"]] = memory._chunk_gradient(
+            before.weights, keys, values, strength
+        ).chunk_gradients
         fresh = replace(before, weights={name: weight - gradient[name]
                                         for name, weight in before.weights.items()})
         actual = clone_memory_states(write.after, model.device)[layer]
@@ -138,8 +147,8 @@ def acquisition_rows(model, own: AcquisitionRecord, donor: AcquisitionRecord) ->
         states.update({stage: clone_memory_states({layer: snapshot[layer]}, model.device)[layer]
                        for stage, snapshot in own.snapshots.items()})
         wrong_write = donor.label_writes[layer]
-        own_value = values.reshape(D)
-        wrong_value = wrong_write.values.to(model.device).reshape(D)
+        own_value: Float[torch.Tensor, "D"] = values.reshape(D)
+        wrong_value: Float[torch.Tensor, "D"] = wrong_write.values.to(model.device).reshape(D)
         controls = {
             "write_strength": float(strength[0, 0]),
             "forget": float(memory.forget_projection(inputs[:, 0]).sigmoid()[0, 0]),
@@ -149,7 +158,9 @@ def acquisition_rows(model, own: AcquisitionRecord, donor: AcquisitionRecord) ->
         }
         for stage in STAGES:
             for address, key in (("own", keys), ("opposing", wrong_write.keys.to(model.device))):
-                output = memory.memory_mlp(key.float(), weights=states[stage].weights).predicted_values
+                output: Float[torch.Tensor, "1 1 D"] = memory.memory_mlp(
+                    key.float(), weights=states[stage].weights
+                ).predicted_values
                 relevant = reconstruction(output, own_value)
                 wrong = reconstruction(output, wrong_value)
                 row = {

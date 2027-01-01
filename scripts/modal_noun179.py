@@ -1,5 +1,6 @@
 """Query-specific independent decoders on frozen Study 174 states."""
 from scripts import modal_confirm173 as e
+from jaxtyping import Float
 from scripts.modal_confirm173 import a,torch,s,h,m,modal,json,digest,time,Path
 from unittest.mock import patch
 NAME='taal-179-noun-access'
@@ -20,7 +21,7 @@ def predict(x,n,y):
     # Separate decoder per familiar question, no probe test labels used to fit.
     kernel=x@x[:n].T
     labels=torch.nn.functional.one_hot(y[:n],8).float()
-    eye=torch.eye(n,device=x.device)
+    eye: Float[torch.Tensor, "n n"] = torch.eye(n,device=x.device)
     return (kernel[n:]@torch.linalg.solve(kernel[:n]+.1*eye,labels)).argmax(1).tolist()
 @torch.no_grad()
 def work(model,mem,c,ds,tok):

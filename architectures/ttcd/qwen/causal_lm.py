@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import torch
 from beartype import beartype
-from jaxtyping import Bool, Int, jaxtyped
+from jaxtyping import Bool, Float, Int, jaxtyped
 
 from architectures.shared.qwen.causal_lm import (
     StatefulQwen3BridgeMemoryOutput,
@@ -138,6 +138,8 @@ class TTCDQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             attention_mask=attention_mask, output_hidden_states=output_hidden_states,
             persistent_mask=persistent_mask,
         )
+        loss: Float[torch.Tensor, ""] | None
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None
         loss, logits = self._causal_head(
             output.last_hidden_state,
             labels,
@@ -173,6 +175,10 @@ class TTCDQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             attention_mask=attention_mask, output_hidden_states=output_hidden_states,
             persistent_mask=persistent_mask,
         )
+        loss: Float[torch.Tensor, ""]
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None
+        all_token_loss: Float[torch.Tensor, ""] | None
+        delayed_answer_loss: Float[torch.Tensor, ""]
         loss, logits, all_token_loss, delayed_answer_loss = self._bridge_head(
             output.last_hidden_state,
             delayed_labels,

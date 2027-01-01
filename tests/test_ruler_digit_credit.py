@@ -2,6 +2,7 @@
 import copy
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 
 from scripts.ruler_digit_credit import token_statistics, inspect_model, grouped_norms
@@ -14,10 +15,10 @@ class DigitCreditTests(unittest.TestCase):
         torch.manual_seed(42)
 
     def test_ce_logit_gradient_does_not_vanish_for_unlikely_gold(self):
-        logits = torch.zeros(9, 14, requires_grad=True)
+        logits: Float[torch.Tensor, "9 14"] = torch.zeros(9, 14, requires_grad=True)
         with torch.no_grad():
             logits[:, 1] = -15
-        targets = torch.ones(9, dtype=torch.long)
+        targets: Int[torch.Tensor, "9"] = torch.ones(9, dtype=torch.long)
         stats = token_statistics(logits, targets, list(range(10)))
         loss = torch.nn.functional.cross_entropy(logits, targets, reduction='sum')
         actual = torch.autograd.grad(loss, logits)[0]

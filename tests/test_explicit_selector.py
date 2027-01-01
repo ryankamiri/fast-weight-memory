@@ -1,4 +1,5 @@
 import copy,json,time
+from jaxtyping import Float
 import torch
 from tests.test_fixed_readout import fixture
 from evaluation.taal.fixed_readout import query_logits,bank_digest
@@ -13,7 +14,7 @@ def test_natural_parity_and_selector_independence():
     torch.testing.assert_close(actual,expected,atol=0,rtol=0)
     configure(model,'explicit')
     memory=model.model.layers[0].taal.neural_memory
-    inputs=torch.randn(2,4,memory.config.dim)
+    inputs: Float[torch.Tensor, "2 4 D"] = torch.randn(2,4,memory.config.dim)
     with SelectorConvs(model,torch.tensor([0,1])):
         a,h=memory.query_conv(inputs,None);b,_=memory.query_conv(inputs*10,None)
         torch.testing.assert_close(a,b,atol=0,rtol=0)

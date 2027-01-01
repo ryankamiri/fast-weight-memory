@@ -1,5 +1,7 @@
 """Frozen write controls, held-out wording and matched prompting."""
 from scripts import modal_write_profile252 as z
+from jaxtyping import Float
+from architectures.taal.qwen import memory_shapes as ms
 from scripts.modal_write_profile252 import prior, torch, s, a, modal, m, e, digest, Path, time, json, load
 D=z.T.parent/'253_write_controls'
 NAME='taal-253-address-allocation-and-prompt-controls'
@@ -9,7 +11,7 @@ def reads(net,bank,b):
     return [net.ask(bank,r['q'],cap=9) for r in b['rows']]
 def encode(net,v,arms):
     return e.run(net,net.prefill,v['ctx'],v['sp'],arms)
-def profile_test(net,b,p,test):
+def profile_test(net, b, p: ms.StrengthProfile, test):
     variants=b['variants']
     results={'original':reads(net,net.prefill(variants[0]['ctx']),b)}
     near=None
@@ -19,12 +21,15 @@ def profile_test(net,b,p,test):
         ratios=[p[:,:,:,:n].sum()/sum(own[j,i][2].sum() for i in range(net.N)) for j,(_,n) in enumerate(v['sp'])]
         norms={}
         def build(mode):
-            def edit(j,l,row):
+            def edit(j, l, row: ms.SpanWrite) -> ms.SpanWrite:
+                k: Float[torch.Tensor, "1 H S_value d_m"]
+                val: Float[torch.Tensor, "1 H S_value d_m"]
+                x: Float[torch.Tensor, "1 H S_value 1"]
                 k,val,x=row
                 n=x.size(2)
-                h=p[l,:,:,:n]
+                h: Float[torch.Tensor, "1 H S_value 1"] = p[l,:,:,:n]
                 if mode=='layer':
-                    y=x*(h.sum()/x.sum())
+                    y: Float[torch.Tensor, "1 H S_value 1"] = x*(h.sum()/x.sum())
                 elif mode=='head':
                     y=x*(h.sum(2,keepdim=True)/x.sum(2,keepdim=True))
                 elif mode=='first':
@@ -63,12 +68,12 @@ def prompt_test(net,b,prompts):
         out[label]=[net.ask(bank,x+r['q'],cap=128 if label in ('plain','example1') else 9) for r in b['rows']]
     assert [net.ask(bank,r['q'],cap=9) for r in b['rows']]==[v[:9] for v in out['plain']]
     return out
-def intervention(net,b,p,test,prompts):
+def intervention(net, b, p: ms.StrengthProfile, test, prompts):
     if test.startswith('B'):return profile_test(net,b,p,test)
     if test.startswith('C'):return prompt_test(net,b,prompts)
     return followup(net,b,p,test)
 # phase two
-def followup(net,b,p,test):
+def followup(net, b, p: ms.StrengthProfile, test):
     if test=='A':
         v=b['variants'][0]
         i,j=b['pair']
@@ -79,7 +84,7 @@ def followup(net,b,p,test):
         ctx[u:u+n],ctx[w:w+n]=ctx[w:w+n],ctx[u:u+n]
         donor,cap,_=encode(net,dict(ctx=ctx,sp=sp),{})
         def swap(mode):
-            def change(r,l,row):
+            def change(r, l, row: ms.SpanWrite) -> ms.SpanWrite:
                 if mode=='self' or r not in (i,j):return row
                 other=cap[i+j-r,l]
                 return tuple(t if k in mode else x for k,x,t in zip('kve',row,other))
@@ -100,7 +105,9 @@ def followup(net,b,p,test):
                     total=0
                     for t in cand['y'][:-1]:
                         if prefix not in cache:
-                            logits=net.read(st,r['q'],list(prefix))[0].float().clone()
+                            logits: Float[torch.Tensor, "vocab_size"] = (
+                                net.read(st, r["q"], list(prefix))[0].float().clone()
+                            )
                             logits[net.eos]=-torch.inf
                             cache[prefix]=logits.log_softmax(-1)
                         total+=float(cache[prefix][t])
@@ -116,13 +123,18 @@ def followup(net,b,p,test):
         _,own,_=encode(net,v,{})
         norms={}
         def edit(t,dummy):
-            def change(r,l,row):
+            def change(r, l, row: ms.SpanWrite) -> ms.SpanWrite:
+                k: Float[torch.Tensor, "1 H S_value d_m"]
+                val: Float[torch.Tensor, "1 H S_value d_m"]
+                x: Float[torch.Tensor, "1 H S_value 1"]
                 k,val,x=row
                 if r!=t+4*dummy:return row
                 if dummy:
+                    tv: Float[torch.Tensor, "1 H S_value d_m"]
+                    tx: Float[torch.Tensor, "1 H S_value 1"]
                     _,tv,tx=own[t,l]
-                    norm=((p[l,:,:,:tx.size(2)]-tx)*tv).norm()
-                    y=x+norm/val.norm().clamp_min(1e-10)
+                    norm: Float[torch.Tensor, ""] = ((p[l,:,:,:tx.size(2)]-tx)*tv).norm()
+                    y: Float[torch.Tensor, "1 H S_value 1"] = x+norm/val.norm().clamp_min(1e-10)
                 else:y=p[l,:,:,:x.size(2)]
                 norms.setdefault(str((t,dummy)),[]).append(((y-x)*val).norm())
                 return k,val,y
@@ -146,7 +158,9 @@ def run(c):
     base=c['base'];prior.check(base)
     s.base.artifacts.reload()
     net,checks=prior.protected(a.b.load(base['baseline']['contract']['recipe']),base)
-    p=torch.tensor(load('/profile252.json')['strength'],device='cuda')
+    p: ms.StrengthProfile = torch.tensor(
+        load("/profile252.json")["strength"], device="cuda"
+    )
     assert all(digest(q)==h for q,h in checks)
     print(c['name'],'inputs verified',flush=True)
     items={}

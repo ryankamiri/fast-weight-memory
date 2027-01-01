@@ -1,5 +1,6 @@
 """Online block admission on original neural segments and independent copy windows."""
 from scripts import modal_p0_159 as w
+from jaxtyping import Float, Int
 from scripts.modal_p0_159 import h,m,s,u,modal,Path,json,torch,F,time
 NAME='taal-163-selective'
 DIR=w.DIR.parent/'163_selective'
@@ -39,17 +40,21 @@ def offsets(model,cp,x,c,flags):
             lo=max(i-start,1)
             hi=min(i-start+104,size)
             if hi<=lo:continue
-            p=torch.arange(size,device=x.device)
+            p: Int[torch.Tensor, "size"] = torch.arange(size,device=x.device)
             delta=p[lo:hi,None]-p[None,:]
             mask=(delta>=1)&(delta<=12)
-            keys=F.normalize(score[:,None,:,0].masked_fill(~mask[None],-torch.inf).softmax(-1)@cp.address[v],dim=-1)
+            keys: Float[torch.Tensor, "B C D_addr"] = F.normalize(
+                score[:, None, :, 0].masked_fill(~mask[None], -torch.inf).softmax(-1) @ cp.address[v], dim=-1
+            )
             w=score[:,lo:hi,1:]
             if c.get('local',False):
                 top=F.max_pool1d(w.transpose(1,2),17,stride=1,padding=8).transpose(1,2)
                 weights=(w-top).exp()*w.sigmoid()
             else:weights=w.softmax(1)
             weight=c['decay']**((x.size(1)-1-start-p[lo:hi])/128.)
-            shifted=F.pad(tokens,(0,0,0,7)).unfold(1,8,1).permute(0,3,1,2)[:,:,lo:hi]
+            shifted: Float[torch.Tensor, "B 8 C D_model"] = (
+                F.pad(tokens, (0, 0, 0, 7)).unfold(1, 8, 1).permute(0, 3, 1, 2)[:, :, lo:hi]
+            )
             out=out+(keys*weights*weight[None,:,None]).transpose(1,2)[:,None]@shifted
     return out
 @torch.no_grad()

@@ -4,6 +4,7 @@ import json
 import time
 from pathlib import Path
 import modal
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from architectures.taal.qwen.head_memory import hidden, make_memories
@@ -58,8 +59,8 @@ def recipe(arm):
     )
 
 
-def batch(model, mem, cs, items, cfg, trace=None):
-    ids = torch.tensor(
+def batch(model, mem, cs, items, cfg, trace=None) -> Float[torch.Tensor, "B vocab_size"]:
+    ids: Int[torch.Tensor, "B S"] = torch.tensor(
         [cs[i]["questions"][j]["prompt_input_ids"] for i, j in items],
         device=next(mem.parameters()).device,
     )
@@ -69,9 +70,9 @@ def batch(model, mem, cs, items, cfg, trace=None):
 
 
 def evaluate(model, mem, cs, split, cfg, traces=None):
-    def forward(items):
+    def forward(items) -> Float[torch.Tensor, "B vocab_size"]:
         trace = {} if traces is not None else None
-        scores = batch(model, mem, cs, items, cfg, trace)
+        scores: Float[torch.Tensor, "B vocab_size"] = batch(model, mem, cs, items, cfg, trace)
         if trace is not None:
             traces.append(
                 dict(items=[(cs[i]["id"], j) for i, j in items], layers=trace)
@@ -89,11 +90,11 @@ def advance(model, mem, cs, items, opt, cfg, penalty=None):
     total = 0.0
     for start in range(0, len(items), cfg["microbatch"]):
         group = items[start : start + cfg["microbatch"]]
-        y = batch(model, mem, cs, group, cfg)
-        target = torch.tensor(
+        y: Float[torch.Tensor, "B vocab_size"] = batch(model, mem, cs, group, cfg)
+        target: Int[torch.Tensor, "B"] = torch.tensor(
             [cs[i]["questions"][j]["answer_id"] for i, j in group], device=y.device
         )
-        loss = F.cross_entropy(y, target, reduction="sum") / len(items)
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(y, target, reduction="sum") / len(items)
         total += float(loss.detach())
         if penalty is not None:
             terms = penalty(y, target, cfg)
@@ -101,7 +102,7 @@ def advance(model, mem, cs, items, opt, cfg, penalty=None):
             active += int((terms.detach() > 0).sum())
             loss = loss + cfg["hinge_weight"] * terms.sum() / len(items)
         loss.backward()
-    norm = torch.nn.utils.clip_grad_norm_(
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
         mem.parameters(), cfg["clip"], error_if_nonfinite=True
     )
     before = [m.a.detach().clone() for m in mem.values()]

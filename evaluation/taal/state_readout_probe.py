@@ -14,6 +14,7 @@ from pathlib import Path
 import tempfile
 
 import torch
+from jaxtyping import Bool, Float, Int, Shaped
 import yaml
 from transformers import AutoTokenizer
 
@@ -31,8 +32,8 @@ from utils.seed import seed_everything
 
 @dataclass(frozen=True)
 class StateFeatures:
-    weights: torch.Tensor  # [L, P] on CPU
-    momentum: torch.Tensor  # [L, P] on CPU
+    weights: Float[torch.Tensor, "*batch L P"]  # One episode or a stack of episodes on CPU.
+    momentum: Float[torch.Tensor, "*batch L P"]  # One episode or a stack of episodes on CPU.
 
 
 class StateProjector:
@@ -45,24 +46,28 @@ class StateProjector:
         self.width = sum(first.weights[name].numel() for name in self.names)
         generator = torch.Generator().manual_seed(seed)
         # The same fixed Gaussian map at every layer, independent of labels.
-        self.projection = torch.randn(self.width, dimension, generator=generator) / dimension ** 0.5
+        self.projection: Float[torch.Tensor, "W P"] = (
+            torch.randn(self.width, dimension, generator=generator) / dimension**0.5
+        )
         self.projection = self.projection.to(first.weights[self.names[0]].device)
 
     @torch.inference_mode()
     def __call__(self, states: NeuralMemoryStates) -> StateFeatures:
-        projected = {}
+        projected: dict[str, Float[torch.Tensor, "L P"]] = {}
         for component in ("weights", "momentum"):
-            vectors = []
+            vectors: list[Float[torch.Tensor, "W"]] = []
             for layer in self.layers:
                 state = states[layer]
                 if state.pending_count:
                     raise ValueError("Probe requires committed chunk-1 states")
-                parameters = getattr(state, component)
-                vector = torch.cat([parameters[name].float().reshape(-1) for name in self.names])
+                parameters: dict[str, Float[torch.Tensor, "1 *param"]] = getattr(state, component)
+                vector: Float[torch.Tensor, "W"] = torch.cat(
+                    [parameters[name].float().reshape(-1) for name in self.names]
+                )
                 if vector.numel() != self.width:
                     raise ValueError("Probe layers must have the same memory parameter shapes")
                 vectors.append(vector)
-            features = torch.stack(vectors) @ self.projection
+            features: Float[torch.Tensor, "L P"] = torch.stack(vectors) @ self.projection
             if not bool(torch.isfinite(features).all()):
                 raise ValueError("Non-finite memory features")
             projected[component] = features.cpu()
@@ -98,13 +103,15 @@ def filler_forward(model, ids: list[int], state, *, start: int, end: int,
     output = None
     for block_start in range(start, end, execution_block_size):
         block_end = min(block_start + execution_block_size, end)
-        tokens = torch.tensor([ids[block_start:block_end]], device=model.device)
-        attention_mask = None
+        tokens: Int[torch.Tensor, "1 S_block"] = torch.tensor(
+            [ids[block_start:block_end]], device=model.device
+        )
+        attention_mask: Bool[torch.Tensor, "1 S_kv"] | None = None
         if hidden_span is not None:
-            retained = state.past_key_values.layers[0].positions
-            incoming = torch.arange(block_start, block_end, device=model.device)
-            positions = torch.cat((retained, incoming))
-            visible = (positions < hidden_span[0]) | (positions >= hidden_span[1])
+            retained: Int[torch.Tensor, "S_retained"] = state.past_key_values.layers[0].positions
+            incoming: Int[torch.Tensor, "S_block"] = torch.arange(block_start, block_end, device=model.device)
+            positions: Int[torch.Tensor, "S_kv"] = torch.cat((retained, incoming))
+            visible: Bool[torch.Tensor, "S_kv"] = (positions < hidden_span[0]) | (positions >= hidden_span[1])
             attention_mask = visible.unsqueeze(0)
         output = model(tokens, state=state, use_cache=True, logits_to_keep=1,
                        attention_mask=attention_mask, prepend_memory_tokens=False)
@@ -123,7 +130,7 @@ def save_state(path: Path, states: NeuralMemoryStates) -> None:
     } for layer, state in states.items()})
 
 
-def save_tensor_payload(path: Path, payload: dict | torch.Tensor) -> None:
+def save_tensor_payload(path: Path, payload: dict | Shaped[torch.Tensor, "*axes"]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         temporary = Path(file.name)
@@ -181,7 +188,7 @@ def collect_example(model, tokenizer, example: dict, *, projector: StateProjecto
             retained = state.past_key_values.layers[0].positions
             if bool((retained < fact_end).any()):
                 raise ValueError("Original fact unexpectedly remains in final query KV")
-            query = torch.tensor([ids[start:]], device=model.device)
+            query: Int[torch.Tensor, "1 S_query"] = torch.tensor([ids[start:]], device=model.device)
             output = model.prefill(query, state=state, execution_block_size=execution_block_size,
                                    prepend_memory_tokens=False)
         scores = score_logits(output.logits[0, -1].float(), example, tokenizer)
@@ -215,26 +222,41 @@ def collect_example(model, tokenizer, example: dict, *, projector: StateProjecto
     return features
 
 
-def ridge_readout(train_x, train_y, val_x, val_y, test_x, test_y, *, classes: int, strengths: list[float]):
+def ridge_readout(
+    train_x: Float[torch.Tensor, "N_train D"],
+    train_y: Int[torch.Tensor, "N_train"],
+    val_x: Float[torch.Tensor, "N_val D"],
+    val_y: Int[torch.Tensor, "N_val"],
+    test_x: Float[torch.Tensor, "N_test D"],
+    test_y: Int[torch.Tensor, "N_test"],
+    *,
+    classes: int,
+    strengths: list[float],
+):
     """Standardize on train only; choose regularization on val, never test."""
-    mean = train_x.mean(0)
-    std = train_x.std(0, unbiased=False).clamp_min(1e-6)
-    def design(features):
-        normalized = (features - mean) / std
+    mean: Float[torch.Tensor, "D"] = train_x.mean(0)
+    std: Float[torch.Tensor, "D"] = train_x.std(0, unbiased=False).clamp_min(1e-6)
+    def design(features: Float[torch.Tensor, "N D"]) -> Float[torch.Tensor, "N D+1"]:
+        normalized: Float[torch.Tensor, "N D"] = (features - mean) / std
         return torch.cat((normalized, torch.ones(len(features), 1)), dim=1).double()
+    train: Float[torch.Tensor, "N_train D+1"]
+    val: Float[torch.Tensor, "N_val D+1"]
+    test: Float[torch.Tensor, "N_test D+1"]
     train, val, test = map(design, (train_x, val_x, test_x))
-    labels = torch.nn.functional.one_hot(train_y, classes).double()
+    labels: Float[torch.Tensor, "N_train K"] = torch.nn.functional.one_hot(train_y, classes).double()
+    gram: Float[torch.Tensor, "D+1 D+1"]
+    right: Float[torch.Tensor, "D+1 K"]
     gram, right = train.T @ train, train.T @ labels
     best = None
     for strength in strengths:
-        penalty = torch.eye(train.shape[1], dtype=torch.float64) * strength
+        penalty: Float[torch.Tensor, "D+1 D+1"] = torch.eye(train.shape[1], dtype=torch.float64) * strength
         penalty[-1, -1] = 0
-        weights = torch.linalg.solve(gram + penalty, right)
+        weights: Float[torch.Tensor, "D+1 K"] = torch.linalg.solve(gram + penalty, right)
         accuracy = float(((val @ weights).argmax(1) == val_y).float().mean())
         if best is None or accuracy > best[0]:
             best = (accuracy, strength, weights)
     val_accuracy, strength, weights = best
-    prediction = (test @ weights).argmax(1)
+    prediction: Int[torch.Tensor, "N_test"] = (test @ weights).argmax(1)
     return {
         "val_accuracy": val_accuracy, "test_accuracy": float((prediction == test_y).float().mean()),
         "ridge_strength": strength, "test_predictions": prediction.tolist(),
@@ -244,9 +266,9 @@ def ridge_readout(train_x, train_y, val_x, val_y, test_x, test_y, *, classes: in
 def fit_probes(examples, features: dict[str, StateFeatures], *, groups: dict[str, list[int]],
                strengths: list[float], shuffled_controls: int, seed: int):
     labels = validate_splits(examples)
-    indices = {split: torch.tensor([i for i, row in enumerate(examples) if row["probe_split"] == split])
+    indices: dict[str, Int[torch.Tensor, "N_split"]] = {split: torch.tensor([i for i, row in enumerate(examples) if row["probe_split"] == split])
                for split in ("train", "val", "test")}
-    targets = torch.tensor([labels.index(row["target_token_id"]) for row in examples])
+    targets: Int[torch.Tensor, "N"] = torch.tensor([labels.index(row["target_token_id"]) for row in examples])
     scores, readouts = {}, {}
     for stage, state in features.items():
         for group, layers in groups.items():
@@ -257,8 +279,14 @@ def fit_probes(examples, features: dict[str, StateFeatures], *, groups: dict[str
                         # Equal capacity for every layer group: mean P features,
                         # not a larger classifier for groups with more layers.
                         parts.append(getattr(state, name)[:, layers].mean(1))
-                x = torch.cat(parts, dim=1)
+                x: Float[torch.Tensor, "N D"] = torch.cat(parts, dim=1)
+                train_x: Float[torch.Tensor, "N_train D"]
+                val_x: Float[torch.Tensor, "N_val D"]
+                test_x: Float[torch.Tensor, "N_test D"]
                 train_x, val_x, test_x = (x[indices[split]] for split in ("train", "val", "test"))
+                train_y: Int[torch.Tensor, "N_train"]
+                val_y: Int[torch.Tensor, "N_val"]
+                test_y: Int[torch.Tensor, "N_test"]
                 train_y, val_y, test_y = (targets[indices[split]] for split in ("train", "val", "test"))
                 result, readout = ridge_readout(train_x, train_y, val_x, val_y, test_x, test_y,
                                               classes=len(labels), strengths=strengths)

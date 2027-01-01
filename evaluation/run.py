@@ -11,7 +11,7 @@ import torch
 import yaml
 from dotenv import load_dotenv
 from huggingface_hub import HfApi, hf_hub_download
-from jaxtyping import Int
+from jaxtyping import Bool, Int
 from transformers import AutoTokenizer, Qwen3Config
 
 from architectures.taal.qwen.configuration import TaalQwen3Config
@@ -40,7 +40,9 @@ def generate_example(model, tokenizer, example, config, device, trace_exporter=N
     input_ids: Int[torch.Tensor, "1 S"] = torch.tensor(
         [example["input_ids"]], dtype=torch.long, device=device,
     )
-    persistent = torch.arange(input_ids.shape[1], device=device) < example["persistent_prefix_length"]
+    persistent: Bool[torch.Tensor, "S"] = (
+        torch.arange(input_ids.shape[1], device=device) < example["persistent_prefix_length"]
+    )
     # Every question starts fresh. Only history within this example persists.
     generator = torch.Generator(device=device).manual_seed(config["seed"])
     generation_settings = {

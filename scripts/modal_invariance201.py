@@ -1,5 +1,6 @@
 """Matched reversal training and an explicit penalty on normalized vocabulary read vectors."""
 from scripts import modal_order200 as diag
+from jaxtyping import Float
 from scripts.modal_order200 import base,first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F,forward
 NAME='taal-201-order-invariance'
 ROOT=a.ROOT.parent/NAME
@@ -34,8 +35,8 @@ def work(model,c,ds,ck,pilot,p,commit):
         x,z,y=forward(model,mem,r,adapter,batch)
         rep=F.normalize(F.linear(x,head),dim=-1)
         aux=32*(rep@vocab.T)
-        nll=F.cross_entropy((z+aux).flatten(0,1),y.flatten())
-        ce=F.cross_entropy(aux[:,0],y[:,0])
+        nll: Float[torch.Tensor, ""] = F.cross_entropy((z+aux).flatten(0,1),y.flatten())
+        ce: Float[torch.Tensor, ""] = F.cross_entropy(aux[:,0],y[:,0])
         err=rep[:,0]-vocab[y[:,0]]
         edits=2*err.view(2,2,2,-1).diff(dim=1).square().sum(-1).mean()
         assert torch.equal(y[:4],y[4:].view(2,2,2).flip(1).flatten(0,1))
@@ -47,7 +48,9 @@ def work(model,c,ds,ck,pilot,p,commit):
         loss=nll+.2*ce+edits
         if c['arm']!='reversal':loss=loss+c['weight']*penalty
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_([head,*adapter.parameters()],1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            [head, *adapter.parameters()], 1.0, error_if_nonfinite=True
+        )
         opt.step()
         logs.append([float(v.detach()) for v in (loss,nll,ce,edits,penalty,norm)])
         if i==1 or i%48==0:print('update',c['arm'],i,logs[-1],flush=True)

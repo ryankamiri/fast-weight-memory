@@ -1,5 +1,6 @@
 import copy
 import json
+from jaxtyping import Int
 import torch
 from tests.test_fixed_readout import fixture
 from evaluation.taal.selection_acquisition import initialize_arm,update,evaluate,NativeFeatures,logits_for,fit_query_reader
@@ -46,7 +47,7 @@ def test_probe_binding_oracle_and_no_test_label_selection():
     for split in ('train','val','test'):
         for a in (0,1):
             for order in ([0,1],[1,0]):contexts.append({'split':split,'family':split,'key_set':0,'labels':[a,1-a]})
-    labels=torch.tensor([c['labels'] for c in contexts]).flatten()
+    labels: Int[torch.Tensor, "N"] = torch.tensor([c['labels'] for c in contexts]).flatten()
     x=torch.nn.functional.one_hot(labels,8).float().unsqueeze(1)
     idx=[2*i+j for i,c in enumerate(contexts) if c['split']=='train' for j in (0,1)]
     gram,_=state_gram(x,idx)

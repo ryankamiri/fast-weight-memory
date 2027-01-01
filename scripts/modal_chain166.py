@@ -1,5 +1,6 @@
 """Controlled two-hop curriculum and native versus chained readout."""
 from scripts import modal_paths166 as p
+from jaxtyping import Float, Int
 from scripts.modal_paths166 import DIR,w,s,h,m,u,digest,time,torch,F,modal,Path,json,lock
 NAME='taal-166-ownership'
 ROOT=w.ROOT.parent/NAME
@@ -58,7 +59,7 @@ def evaluate(model,mem,cfg,c,rows,tok):
     for group in rows:
         for r in group:
             if mem is not None:
-                x=h.tensor(model,[r['ctx']])
+                x: Int[torch.Tensor, "B T"] = h.tensor(model,[r['ctx']])
                 cp=mem[0].copy_path
                 fast=m.offsets(model,cp,x,c['training'])
                 slow=m.offsets(model,cp,x,dict(decay=1.))
@@ -66,7 +67,9 @@ def evaluate(model,mem,cfg,c,rows,tok):
             for q in r['qs']:
                 st=None
                 if mem is not None:
-                    emb=model.model.embed_tokens(h.tensor(model,[q['q']]))
+                    emb: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(
+                        h.tensor(model, [q["q"]])
+                    )
                     g=mem[0].gate_time(F.rms_norm(emb,(emb.shape[-1],),eps=1e-6).mean(1)).sigmoid()[:,:,None,None]
                     st=(fast*g+(1-g)*slow,banks)
                 y,stop=m.generate(model,mem,cfg,r['ctx'],q['q'],'full' if mem is None else 'native',st,10)

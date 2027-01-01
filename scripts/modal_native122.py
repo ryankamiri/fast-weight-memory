@@ -1,6 +1,7 @@
 """Matched J continuation on controlled RULER single-key examples and synthetic replay."""
 import time,random,json
 from pathlib import Path
+from jaxtyping import Float
 import modal,torch
 from scripts import modal_j_transfer as tr
 from scripts.modal_workshop_screen import decode
@@ -22,7 +23,9 @@ def update(model,mem,opt,batch,synthetic):
         loss=teach(model,mem,x,y.view(len(y),-1))
         (loss/2).backward()
         losses.append(float(loss.detach()))
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     before=[m.a.detach().clone() for m in mem.values()]
     opt.step()
     change=max(float((a-m.a.detach()).abs().max()) for a,m in zip(before,mem.values()))

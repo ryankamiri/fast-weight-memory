@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -77,9 +78,9 @@ class CptTests(unittest.TestCase):
         for B in (1, 2):
             memory = NeuralMemory(NeuralMemoryConfig(dim=128, depth=2, chunk_size=1)).train()
             weights = memory.initial_state(B).weights
-            keys = torch.randn(B, 1, 128, requires_grad=True)
+            keys: Float[torch.Tensor, "B 1 128"] = torch.randn(B, 1, 128, requires_grad=True)
             values = (30 * torch.randn(B, 1, 128)).requires_grad_()
-            strength = torch.ones(B, 1, requires_grad=True)
+            strength: Float[torch.Tensor, "B 1"] = torch.ones(B, 1, requires_grad=True)
             actual = memory._chunk_gradient(weights, keys, values, strength)
             expected = always_vmap_gradient(memory, weights, keys, values, strength)
             norm = torch.cat([g.flatten(1) for g in expected.values()], dim=1).double().norm(dim=1)
@@ -99,7 +100,7 @@ class CptTests(unittest.TestCase):
 
     def test_zero_and_subthreshold_writes_have_finite_identity_backward(self):
         for magnitude in (0.0, 0.01):
-            g = torch.full((2, 3, 3), magnitude, requires_grad=True)
+            g: Float[torch.Tensor, "2 3 3"] = torch.full((2, 3, 3), magnitude, requires_grad=True)
             result = clip_write_gradient(ChunkGradientResult({'W': g}, {'W': g.unsqueeze(1)}), 1.0)
             torch.testing.assert_close(result.chunk_gradients['W'], g)
             torch.testing.assert_close(result.token_gradients['W'][:, 0], g)
@@ -114,7 +115,7 @@ class CptTests(unittest.TestCase):
         initialize_taal_gates(model, 0.05)
         configure_trainable_parameters(model, 'taal_only')
         optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=3e-5)
-        ids = torch.tensor([[2, 7, 3, 8, 5, 9, 4, 6]])
+        ids: Int[torch.Tensor, "1 8"] = torch.tensor([[2, 7, 3, 8, 5, 9, 4, 6]])
         norms = []
 
         def observe(result, maximum):
@@ -126,7 +127,7 @@ class CptTests(unittest.TestCase):
 
         with patch('architectures.titans.neural_memory.clip_write_gradient', side_effect=observe):
             for masked in (False, True):
-                labels = ids.clone()
+                labels: Int[torch.Tensor, "1 8"] = ids.clone()
                 if masked:
                     labels[:, :-1] = -100
                 optimizer.zero_grad()

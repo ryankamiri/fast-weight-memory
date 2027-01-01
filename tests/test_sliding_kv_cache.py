@@ -1,5 +1,6 @@
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.shared.qwen.cache import SlidingWindowKVCache, SlidingWindowKVLayer
@@ -11,18 +12,24 @@ class SlidingKVCacheTests(unittest.TestCase):
             cache = SlidingWindowKVCache(num_layers=1, window_size=window)
             seen = 0
             for count in (1, 2, 9, 1, 3, 1):
-                positions = torch.arange(seen, seen + count)
+                positions: Int[torch.Tensor, "S"] = torch.arange(seen, seen + count)
                 length, offset = cache.get_mask_sizes(positions, layer_idx=0)
                 expected_start = max(0, seen - (window - 1))
                 self.assertEqual((length, offset), (seen + count - expected_start, expected_start))
-                new_keys = positions.float().reshape(1, 1, count, 1)
+                new_keys: Float[torch.Tensor, "1 1 S 1"] = positions.float().reshape(1, 1, count, 1)
+                keys: Float[torch.Tensor, "1 1 S_kv 1"]
+                values: Float[torch.Tensor, "1 1 S_kv 1"]
                 keys, values = cache.update(new_keys, new_keys + 100, layer_idx=0)
                 seen += count
-                expected_keys = torch.arange(expected_start, seen).float().reshape(1, 1, -1, 1)
+                expected_keys: Float[torch.Tensor, "1 1 S_kv 1"] = (
+                    torch.arange(expected_start, seen).float().reshape(1, 1, -1, 1)
+                )
                 torch.testing.assert_close(keys, expected_keys)
                 torch.testing.assert_close(values, expected_keys + 100)
                 retained_start = max(0, seen - (window - 1))
-                retained = torch.arange(retained_start, seen).float().reshape(1, 1, -1, 1)
+                retained: Float[torch.Tensor, "1 1 S_retained 1"] = (
+                    torch.arange(retained_start, seen).float().reshape(1, 1, -1, 1)
+                )
                 torch.testing.assert_close(cache.layers[0].keys, retained)
                 torch.testing.assert_close(cache.layers[0].values, retained + 100)
                 self.assertEqual(cache.get_seq_length(), seen)
@@ -31,7 +38,7 @@ class SlidingKVCacheTests(unittest.TestCase):
         for window in (1, 5):
             cache = SlidingWindowKVCache(1, window)
             with torch.no_grad():
-                x = torch.randn(2, 2, 100, 4)
+                x: Float[torch.Tensor, "2 2 100 4"] = torch.randn(2, 2, 100, 4)
                 full_keys, full_values = cache.update(x, x + 1, 0)
             self.assertEqual(full_keys.shape[-2], 100)
             for stored, full in ((cache.layers[0].keys, full_keys), (cache.layers[0].values, full_values)):
@@ -41,14 +48,14 @@ class SlidingKVCacheTests(unittest.TestCase):
 
     def test_retained_tensors_preserve_training_gradients(self):
         cache = SlidingWindowKVCache(1, 4)
-        k = torch.randn(1, 1, 6, 2, requires_grad=True)
-        v = torch.randn(1, 1, 6, 2, requires_grad=True)
+        k: Float[torch.Tensor, "1 1 6 2"] = torch.randn(1, 1, 6, 2, requires_grad=True)
+        v: Float[torch.Tensor, "1 1 6 2"] = torch.randn(1, 1, 6, 2, requires_grad=True)
         cache.update(k, v, 0)
-        new_k = torch.randn(1, 1, 2, 2, requires_grad=True)
-        new_v = torch.randn(1, 1, 2, 2, requires_grad=True)
+        new_k: Float[torch.Tensor, "1 1 2 2"] = torch.randn(1, 1, 2, 2, requires_grad=True)
+        new_v: Float[torch.Tensor, "1 1 2 2"] = torch.randn(1, 1, 2, 2, requires_grad=True)
         full_k, full_v = cache.update(new_k, new_v, 0)
         (full_k.sum() + full_v.sum()).backward()
-        expected = torch.zeros_like(k)
+        expected: Float[torch.Tensor, "1 1 6 2"] = torch.zeros_like(k)
         expected[..., -3:, :] = 1
         torch.testing.assert_close(k.grad, expected)
         torch.testing.assert_close(v.grad, expected)
@@ -57,7 +64,7 @@ class SlidingKVCacheTests(unittest.TestCase):
 
     def test_reset_clears_history_and_positions(self):
         cache = SlidingWindowKVCache(2, 4)
-        x = torch.randn(1, 1, 9, 2)
+        x: Float[torch.Tensor, "1 1 9 2"] = torch.randn(1, 1, 9, 2)
         cache.register_persistent(
             torch.arange(9),
             torch.arange(9) < 2,
@@ -84,7 +91,7 @@ class SlidingKVCacheTests(unittest.TestCase):
 
     def test_crop_removes_registered_positions_after_new_length(self):
         cache = SlidingWindowKVCache(1, 8)
-        positions = torch.arange(5)
+        positions: Int[torch.Tensor, "5"] = torch.arange(5)
         cache.register_persistent(
             positions,
             torch.tensor([True, False, False, True, False]),

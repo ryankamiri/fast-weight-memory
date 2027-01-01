@@ -1,5 +1,6 @@
 """Three batched, independently optimized decoder copies on the same frozen reads."""
 from scripts import modal_continue189 as prev
+from jaxtyping import Float
 from scripts.modal_continue189 import w,a,s,h,m,e,cap,torch,json,time,digest,Path,modal
 from torch.nn import functional as F
 NAME='taal-191-frozen-decoders'
@@ -52,9 +53,11 @@ def fit(c,ds,cache,initial,vocab,p):
             t=y[ids]
             vec=project(weights,x[ids,0])
             aux=32*(vec[0]@vocab.T)
-            ce=F.cross_entropy(base[ids,0]+aux,t[:,0])+.4*F.cross_entropy(aux,t[:,0])
+            ce: Float[torch.Tensor, ""] = F.cross_entropy(
+                base[ids, 0] + aux, t[:, 0]
+            ) + 0.4 * F.cross_entropy(aux, t[:, 0])
             recon=(vec[1]-vocab[t[:,0]]).square().sum(-1).mean()
-            contrast=F.cross_entropy((vec[2]@vocab[eligible].T)/.07,labels[ids])
+            contrast: Float[torch.Tensor, ""] = F.cross_entropy((vec[2]@vocab[eligible].T)/.07,labels[ids])
             # Same stop supervision in all arms. CE matches Study 188's scaling.
             end=scores(weights,x[ids,1:],base[ids,1:],vocab)[:,:,0]
             stop=F.cross_entropy(end.flatten(0,1),t[:,1].repeat(3),reduction='none').view(3,-1).mean(1)

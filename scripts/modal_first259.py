@@ -1,6 +1,7 @@
 """CoNAM 259. Paired score intervention at token one, read-only study 234 weights."""
 from scripts import modal_conam256 as controls
 from scripts import modal_review1217 as frozen
+from jaxtyping import Float, Int
 from scripts.modal_conam256 import a, s, m, torch, json, time, digest, Path, modal, F, origin, patch, prev
 
 NAME = 'conam-259-first-answer-logits'
@@ -14,33 +15,59 @@ GAINS = [1, 4, 8, 16, 32, 64]
 
 class Reader(frozen.Neural):
     """Same neural path as study 256. Expose separate logits before combination."""
-    def components(self, banks, question, prefix):
-        q = frozen.h.tensor(self.model, [question])
-        prior = frozen.h.tensor(self.model, [prefix]).view(1, -1).long()
+    def components(
+        self, banks, question, prefix
+    ) -> tuple[
+        Float[torch.Tensor, "S_logits vocab_size"],
+        Float[torch.Tensor, "S_logits vocab_size"],
+        Float[torch.Tensor, "S_logits"],
+        Float[torch.Tensor, "S_logits"],
+    ]:
+        q: Int[torch.Tensor, "1 S_query"] = frozen.h.tensor(self.model, [question])
+        prior: Int[torch.Tensor, "1 S_prefix"] = frozen.h.tensor(self.model, [prefix]).view(1, -1).long()
         size = len(prefix) + 1
-        addr = self.ad.address(torch.cat([q, prior], 1), self.vocab)
-        parts = []
+        addr: Float[torch.Tensor, "1 1 S d_m"] = self.ad.address(torch.cat([q, prior], 1), self.vocab)
+        parts: list[Float[torch.Tensor, "1 S_logits H*d_m"]] = []
 
-        def recall(layer, u, raw, w, route, recipe):
-            z = F.normalize(layer.address(raw + layer.lora[0](u), 0) + .15 * addr, dim=-1)
-            diff = a.read(z, tuple(w)) - a.read(z, self.init(layer))
-            delta = F.rms_norm(diff, (self.d,), eps=1e-12)
-            out = (delta.transpose(1, 2) * F.silu(layer.gate(u)).unsqueeze(-1)).flatten(2)
+        def recall(
+            layer,
+            u: Float[torch.Tensor, "1 S D_model"],
+            raw: Float[torch.Tensor, "1 S D_q"],
+            w: tuple[Float[torch.Tensor, "1 H d_m d_f"], Float[torch.Tensor, "1 H d_f d_m"]],
+            route: Float[torch.Tensor, "1 1 S 1"] | None,
+            recipe,
+        ) -> Float[torch.Tensor, "1 S H*d_m"]:
+            z: Float[torch.Tensor, "1 H S d_m"] = F.normalize(
+                layer.address(raw + layer.lora[0](u), 0) + 0.15 * addr, dim=-1
+            )
+            diff: Float[torch.Tensor, "1 H S d_m"] = a.read(z, tuple(w)) - a.read(z, self.init(layer))
+            delta: Float[torch.Tensor, "1 H S d_m"] = F.rms_norm(diff, (self.d,), eps=1e-12)
+            out: Float[torch.Tensor, "1 S H*d_m"] = (
+                delta.transpose(1, 2) * F.silu(layer.gate(u)).unsqueeze(-1)
+            ).flatten(2)
             parts.append(out[:, -size:])
             return out
 
         with patch.object(a, 'recall', recall):
-            lm = a.logits(self.model, self.mem, self.r, (None, banks, None), q, prior, size)
+            lm: Float[torch.Tensor, "1 S_logits vocab_size"] = a.logits(
+                self.model, self.mem, self.r, (None, banks, None), q, prior, size
+            )
         assert len(parts) == self.N
-        x = torch.stack(parts).mean(0)
-        aux = 32 * (F.normalize(F.linear(x, self.head), dim=-1) @ self.vocab.T)
-        content = F.normalize(x, dim=-1) @ self.halt[:-9]
-        bias = self.halt[-9:][torch.arange(size, device=self.dev).clamp(max=8)]
+        x: Float[torch.Tensor, "1 S_logits H*d_m"] = torch.stack(parts).mean(0)
+        aux: Float[torch.Tensor, "1 S_logits vocab_size"] = 32 * (
+            F.normalize(F.linear(x, self.head), dim=-1) @ self.vocab.T
+        )
+        content: Float[torch.Tensor, "1 S_logits"] = F.normalize(x, dim=-1) @ self.halt[:-9]
+        bias: Float[torch.Tensor, "S_logits"] = self.halt[-9:][
+            torch.arange(size, device=self.dev).clamp(max=8)
+        ]
         return aux[0], lm[0], content[0], bias
 
 
-def mask(scores, eos):
-    out = scores.clone()
+def mask(
+    scores: Float[torch.Tensor, "*positions vocab_size"], eos
+) -> Float[torch.Tensor, "*positions vocab_size"]:
+    out: Float[torch.Tensor, "*positions vocab_size"] = scores.clone()
     out[..., eos] = -1e5
     if eos == 151645:
         out[..., 151643] = -1e5

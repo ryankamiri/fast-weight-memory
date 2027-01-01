@@ -13,6 +13,7 @@ from pathlib import Path
 from types import MethodType
 
 import torch
+from jaxtyping import Bool, Float
 import torch.nn.functional as F
 import yaml
 from transformers import AutoTokenizer
@@ -37,11 +38,11 @@ STAGES = ("fact", "middle", "final")
 class NativeWrite:
     before: NeuralMemoryStates
     after: NeuralMemoryStates
-    keys: torch.Tensor
-    values: torch.Tensor
-    inputs: torch.Tensor
-    mask: torch.Tensor
-    query: torch.Tensor
+    keys: Float[torch.Tensor, "1 1 D"]
+    values: Float[torch.Tensor, "1 1 D"]
+    inputs: Float[torch.Tensor, "1 1 D"]
+    mask: Bool[torch.Tensor, "1 1"]
+    query: Float[torch.Tensor, "1 1 D"]
 
 
 class AddressCapture:
@@ -54,7 +55,7 @@ class AddressCapture:
 
     def __init__(self, model, *, start: int, persistent: bool = False, capture_writes: bool = False,
                  reference: dict[int, NativeWrite] | None = None,
-                 addresses: dict[int, torch.Tensor] | None = None):
+                 addresses: dict[int, Float[torch.Tensor, "D"]] | None = None):
         if model.training or model.config.memory_chunk_size != 1:
             raise ValueError("Address diagnostics require eval and memory_chunk_size=1")
         if (reference is None) != (addresses is None):
@@ -74,11 +75,21 @@ class AddressCapture:
             raise ValueError("Oracle must cover exactly the native memory layers")
 
     def _wrap(self, layer, original):
-        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
+        def process(
+            memory,
+            state,
+            queries: Float[torch.Tensor, "1 1 D"],
+            keys: Float[torch.Tensor, "1 1 D"],
+            values: Float[torch.Tensor, "1 1 D"],
+            inputs: Float[torch.Tensor, "1 1 D"],
+            write_mask: Bool[torch.Tensor, "1 1"],
+            output_dtype,
+            controls=None,
+        ):
             B, C, D = queries.shape
             if (B, C) != (1, 1):
                 raise ValueError("Address capture requires B=C=1")
-            native_query = queries
+            native_query: Float[torch.Tensor, "1 1 D"] = queries
             if self.reference is not None:
                 if self.events[layer]:
                     raise ValueError("Oracle scope is one answer-predicting token")
@@ -89,6 +100,7 @@ class AddressCapture:
             before = None
             if self.capture_writes:
                 before = clone_memory_states({layer: state})
+            output: Float[torch.Tensor, "1 1 D"]
             output, after = original(state, queries, keys, values, inputs, write_mask, output_dtype)
             if self.reference is not None:
                 for name, expected in self.reference[layer].after[layer].weights.items():
@@ -129,7 +141,7 @@ class AddressCapture:
     def payload(self):
         result = {}
         for layer, events in self.events.items():
-            vectors = torch.stack([torch.stack([event[name] for name in
+            vectors: Float[torch.Tensor, "N_events 5 D"] = torch.stack([torch.stack([event[name] for name in
                 ("query", "formed_query", "key", "value", "read_output")]) for event in events]).cpu()
             if not bool(torch.isfinite(vectors).all()):
                 raise ValueError("Non-finite address vector")
@@ -157,7 +169,7 @@ def select_heldout(rows, split):
     return selected, donors
 
 
-def reconstruction(output, value):
+def reconstruction(output: Float[torch.Tensor, "*leading D"], value: Float[torch.Tensor, "D"]):
     output, value = output.float().reshape(-1), value.float().reshape(-1)
     metrics = {"mse": float((output - value).square().mean()),
                "relative_error": float((output - value).norm() / value.norm().clamp_min(1e-12)),
@@ -274,10 +286,14 @@ def mapping_rows(model, example, donor, root):
         snapshot = torch.load(root / "snapshots" / example["example_id"] / f"{stage}.pt", weights_only=True)
         for layer in sorted(own):
             memory = model.model.layers[layer].taal.neural_memory
-            weights = {name: value.to(model.device) for name, value in snapshot[layer]["weights"].items()}
+            weights: dict[str, Float[torch.Tensor, "1 *param"]] = {
+                name: value.to(model.device) for name, value in snapshot[layer]["weights"].items()
+            }
             for address, source in (("relevant_key", own), ("wrong_key", wrong)):
-                key = source[layer]["key"].to(model.device).reshape(1, 1, -1)
-                result = memory.memory_mlp(key, weights=weights).predicted_values
+                key: Float[torch.Tensor, "1 1 D"] = source[layer]["key"].to(model.device).reshape(1, 1, -1)
+                result: Float[torch.Tensor, "1 1 D"] = memory.memory_mlp(
+                    key, weights=weights
+                ).predicted_values
                 row = {"evaluation_id": f"{example['example_id']}/{stage}/{layer}/{address}",
                     "example_id": example["example_id"], "stage": stage, "layer": layer,
                     "address": address, "donor_example_id": donor["example_id"],

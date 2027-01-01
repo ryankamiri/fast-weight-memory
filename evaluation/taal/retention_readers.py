@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import torch
+from jaxtyping import Float, Int
 import yaml
 
 from evaluation.storage import ensure_manifest
@@ -15,20 +16,27 @@ from evaluation.taal.state_readout_probe import (
 )
 
 
-def fit_reader(train, train_y, val, val_y, *, classes, kind, strengths, seed,
-               epochs=200):
+def fit_reader(
+    train: Float[torch.Tensor, "N_train P"],
+    train_y: Int[torch.Tensor, "N_train"],
+    val: Float[torch.Tensor, "N_val P"],
+    val_y: Int[torch.Tensor, "N_val"],
+    *, classes, kind, strengths, seed, epochs=200,
+):
     if kind == "ridge":
-        mean = train.mean(0)
-        std = train.std(0, unbiased=False).clamp_min(1e-6)
+        mean: Float[torch.Tensor, "P"] = train.mean(0)
+        std: Float[torch.Tensor, "P"] = train.std(0, unbiased=False).clamp_min(1e-6)
         train, val = (train - mean) / std, (val - mean) / std
-        values = torch.nn.functional.one_hot(train_y, classes).double()
-        prior = values.mean(0)
+        values: Float[torch.Tensor, "N_train K"] = torch.nn.functional.one_hot(train_y, classes).double()
+        prior: Float[torch.Tensor, "K"] = values.mean(0)
         # Dual ridge solves N x N, not P x P when layers are concatenated.
-        gram = train.double() @ train.double().T
+        gram: Float[torch.Tensor, "N_train N_train"] = train.double() @ train.double().T
         best = None
         for strength in strengths:
-            dual = torch.linalg.solve(gram + strength * torch.eye(len(train), dtype=torch.float64), values - prior)
-            weights = train.double().T @ dual
+            dual: Float[torch.Tensor, "N_train K"] = torch.linalg.solve(
+                gram + strength * torch.eye(len(train), dtype=torch.float64), values - prior
+            )
+            weights: Float[torch.Tensor, "P K"] = train.double().T @ dual
             accuracy = float(((val.double() @ weights + prior).argmax(-1) == val_y).float().mean())
             if best is None or accuracy > best[0]:
                 best = accuracy, strength, weights
@@ -39,8 +47,8 @@ def fit_reader(train, train_y, val, val_y, *, classes, kind, strengths, seed,
     if kind != "mlp":
         raise ValueError(f"Unknown reader {kind}")
     torch.manual_seed(seed)
-    mean = train.mean(0)
-    std = train.std(0, unbiased=False).clamp_min(1e-6)
+    mean: Float[torch.Tensor, "P"] = train.mean(0)
+    std: Float[torch.Tensor, "P"] = train.std(0, unbiased=False).clamp_min(1e-6)
     train, val = (train - mean) / std, (val - mean) / std
     best = None
     for decay in strengths:
@@ -50,7 +58,7 @@ def fit_reader(train, train_y, val, val_y, *, classes, kind, strengths, seed,
         optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=decay)
         for epoch in range(epochs):
             optimizer.zero_grad()
-            loss = torch.nn.functional.cross_entropy(model(train), train_y)
+            loss: Float[torch.Tensor, ""] = torch.nn.functional.cross_entropy(model(train), train_y)
             loss.backward()
             optimizer.step()
             with torch.no_grad():
@@ -66,7 +74,7 @@ def fit_reader(train, train_y, val, val_y, *, classes, kind, strengths, seed,
 
 
 @torch.no_grad()
-def predict(reader, x):
+def predict(reader, x: Float[torch.Tensor, "N P"]) -> Int[torch.Tensor, "N"]:
     x = (x - reader["mean"]) / reader["std"]
     if reader["kind"] == "ridge":
         return (x.double() @ reader["weights"] + reader["prior"]).argmax(-1)
@@ -78,10 +86,10 @@ def predict(reader, x):
 
 def reader_sweep(examples, features, settings):
     labels = validate_splits(examples)
-    indices = {split: torch.tensor([i for i, row in enumerate(examples)
+    indices: dict[str, Int[torch.Tensor, "N_split"]] = {split: torch.tensor([i for i, row in enumerate(examples)
                                    if row["probe_split"] == split])
                for split in ("train", "val", "test")}
-    y = torch.tensor([labels.index(row["target_token_id"]) for row in examples])
+    y: Int[torch.Tensor, "N"] = torch.tensor([labels.index(row["target_token_id"]) for row in examples])
     summary, readers = {}, {}
     N, L, P = next(iter(features.values())).weights.shape
     # Pooled versus concatenated layers tests whether pooling destroyed a code.
@@ -92,12 +100,14 @@ def reader_sweep(examples, features, settings):
                 parts = []
                 for name in ("weights", "momentum"):
                     if component in (name, "both"):
-                        value = getattr(state, name)
+                        value: Float[torch.Tensor, "N L P"] = getattr(state, name)
                         parts.append(value.mean(1) if layout == "pooled" else value.flatten(1))
                 xs[stage] = torch.cat(parts, -1)
             for source, x in xs.items():
                 for kind in ("ridge", "mlp"):
                     key = f"{source}/{layout}/{component}/{kind}"
+                    train: Float[torch.Tensor, "N_train D"]
+                    val: Float[torch.Tensor, "N_val D"]
                     train, val = x[indices["train"]], x[indices["val"]]
                     strengths = settings["ridge_strengths"] if kind == "ridge" else settings["weight_decays"]
                     fit, reader = fit_reader(train, y[indices["train"]], val, y[indices["val"]],

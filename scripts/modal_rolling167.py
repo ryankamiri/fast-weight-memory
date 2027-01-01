@@ -1,4 +1,5 @@
 """Ordered S and independent rolling passage KV. Study 167."""
+from jaxtyping import Bool, Float, Int
 from scripts.modal_arch166 import w,m,s,h,u,torch,modal,Path,json,time,F,digest
 from scripts.modal_sweep166 import region
 import random
@@ -26,27 +27,33 @@ def prefill(model,x,width):
             layer.values=layer.values[:,:,-width:].clone()
     return [(l.keys,l.values) for l in cache.layers],x.size(1),width
 
-def reader(model,mem,ids,state,cache,last):
-    x=model.model.embed_tokens(ids)
+def reader(model, mem, ids: Int[torch.Tensor, "B S"], state, cache, last):
+    x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
     write=False
-    route=s.bank.mix(mem,x,False) if state else None
+    route: Float[torch.Tensor, "B 1 S 1"] | None = s.bank.mix(mem,x,False) if state else None
     b,t=ids.shape
-    pos=torch.arange(t,device=x.device)+(cache[1] if cache else 0)
-    rope=model.model.rotary_emb(x,pos[None])
-    mask=(pos[:,None]>=pos[None,:]).repeat(1,2)
+    pos: Int[torch.Tensor, "S"] = torch.arange(t,device=x.device)+(cache[1] if cache else 0)
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]] = (
+        model.model.rotary_emb(x, pos[None])
+    )
+    mask: Bool[torch.Tensor, "S S_kv"] = (pos[:,None]>=pos[None,:]).repeat(1,2)
     new=[]
     for i,l in enumerate(model.model.layers):
         a=l.self_attn
-        u=l.input_layernorm(x)
-        raw=[p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
-        def heads(z):return z.view(b,t,-1,a.head_dim).transpose(1,2)
+        u: Float[torch.Tensor, "B S D_model"] = l.input_layernorm(x)
+        raw: list[Float[torch.Tensor, "B S D_proj"]] = [p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
+        def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
+            return z.view(b, t, -1, a.head_dim).transpose(1, 2)
+        q: Float[torch.Tensor, "B h_q S d_head"]
+        k: Float[torch.Tensor, "B h_kv S_kv d_head"]
+        v: Float[torch.Tensor, "B h_kv S_kv d_head"]
         q,k,v=map(heads,raw)
         q,k=s.mone.apply_rotary_pos_emb(a.q_norm(q),a.k_norm(k),*rope)
         if state is not None:
             h,unused=s.bank.layer(mem[i],u,raw,rope,state[i],a.head_dim,write,route)
             if write:new.append(s)
             else:
-                mk=a.k_norm(heads(a.k_proj(h)))
+                mk: Float[torch.Tensor, "B h_kv S d_head"] = a.k_norm(heads(a.k_proj(h)))
                 _,mk=s.mone.apply_rotary_pos_emb(mk,mk,*rope)
                 k=torch.cat([k,mk],2)
                 v=torch.cat([v,heads(a.v_proj(h))],2)
@@ -60,7 +67,7 @@ def reader(model,mem,ids,state,cache,last):
             if state is not None:
                 mask=torch.cat([mask,pos[:,None]>=pos[None,:]],1)
         copies=q.size(1)//k.size(1)
-        y=F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
+        y: Float[torch.Tensor, "B h_q S d_head"] = F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
             attn_mask=mask if k.size(2)>t else None,is_causal=k.size(2)==t,scale=a.scaling)
         x=x+a.o_proj(y.transpose(1,2).flatten(2))
         x=x+l.mlp(l.post_attention_layernorm(x))
@@ -111,7 +118,7 @@ def logits(model,mem,ct,c,st,q,prior,last):
             score=torch.cat([vals/20,(vals[:,:,:1]-vals[:,:,1:])/10,((idx[:,:,:1]>=15)&(idx[:,:,:1]<=24)).float()],-1)
             feat=torch.cat([feat,score],-1)
             if kind=='question':
-                emb=model.model.embed_tokens(q)
+                emb: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(q)
                 summary=F.rms_norm(emb,(emb.size(-1),)).mean(1)[:,:32]
                 feat=torch.cat([feat,summary[:,None].expand(-1,last,-1)],-1)
         z=z.clone()
@@ -130,9 +137,9 @@ def fit(model,c,data,p,commit):
         st=encode(model,mem,ct,c,x,q)
         z=logits(model,mem,ct,c,st,q,y[:,:-1],y.size(1))
         losses=F.cross_entropy(z[0],y[0],reduction='none')
-        loss=losses.mean()
+        loss: Float[torch.Tensor, ""] = losses.mean()
         loss.backward()
-        norm=nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
         old=mem[0].head167[-1].weight.detach().clone()
         opt.step()
         logs.append(dict(step=i+1,loss=loss.item(),answer=losses[:-1].mean().item(),stop=losses[-1].item(),norm=norm.item(),delta=(old-mem[0].head167[-1].weight).abs().max().item()))

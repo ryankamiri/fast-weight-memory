@@ -13,6 +13,7 @@ from architectures.shared.qwen.model import StatefulQwen3Model
 from .configuration import TTCDQwen3Config
 from .decoder import TTCDQwen3DecoderLayer
 from .mlp import TTCDQwen3MLP
+from ..states.mlp_state import TTCDMLPState
 from ..states.model_state import TTCDModelState
 
 logger = logging.get_logger(__name__)
@@ -20,6 +21,8 @@ logger = logging.get_logger(__name__)
 
 @dataclass
 class TTCDQwen3ModelOutput(BaseModelOutputWithPast):
+    last_hidden_state: Float[torch.Tensor, "B S d_model"] | None = None
+    hidden_states: tuple[Float[torch.Tensor, "B S d_model"], ...] | None = None
     state: TTCDModelState | None = None
 
 
@@ -69,7 +72,7 @@ class TTCDQwen3Model(StatefulQwen3Model):
 
         # every layer's main attention uses the teacher window,
         # regardless of native layer_types or the input sequence length.
-        masks = {
+        masks: dict[str, Float[torch.Tensor, "#B 1 S S_kv"]] = {
             "teacher": prepare_sliding_attention_mask(
                 attention_mask,
                 hidden_states,
@@ -161,8 +164,8 @@ class TTCDQwen3Model(StatefulQwen3Model):
             )
         if past_key_values is None:
             # MLP-only continuation has no earlier attention keys.
-            key_positions = cache_position
-            key_persistent = persistent_mask
+            key_positions: Int[torch.Tensor, "S_kv"] = cache_position
+            key_persistent: Bool[torch.Tensor, "S_kv"] | None = persistent_mask
             if (
                 persistent_mask is not None
                 and int(persistent_mask.sum())
@@ -186,15 +189,19 @@ class TTCDQwen3Model(StatefulQwen3Model):
         masks = self._prepare_masks(
             attention_mask, hidden_states, cache_position, key_positions, key_persistent,
         )
-        position_embeddings = self.rotary_emb(hidden_states, position_ids)
+        position_embeddings: tuple[Float[torch.Tensor, "#B S d_head"], Float[torch.Tensor, "#B S d_head"]] = (
+            self.rotary_emb(hidden_states, position_ids)
+        )
 
         next_mlp_states = {}
-        all_hidden_states = () if output_hidden_states else None
+        all_hidden_states: tuple[Float[torch.Tensor, "B S d_model"], ...] | None = (
+            () if output_hidden_states else None
+        )
         for layer_idx, decoder_layer in enumerate(self.layers):
             if output_hidden_states:
                 all_hidden_states += (hidden_states,)
             is_fast = decoder_layer.is_fast_weight_layer
-            layer_output = decoder_layer(
+            layer_output: Float[torch.Tensor, "B S d_model"] | tuple[Float[torch.Tensor, "B S d_model"], TTCDMLPState] = decoder_layer(
                 hidden_states,
                 teacher_attention_mask=masks["teacher"],
                 student_attention_mask=masks["student"] if is_fast else None,

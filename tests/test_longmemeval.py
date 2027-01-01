@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from jaxtyping import Int
 import torch
 from openai import APIConnectionError
 import httpx
@@ -357,7 +358,7 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertEqual(set(wrapped.state_dict()), set(native.state_dict()))
         for name, weight in native.state_dict().items():
             torch.testing.assert_close(wrapped.state_dict()[name], weight)
-        ids = torch.arange(6)[None]
+        ids: Int[torch.Tensor, "1 6"] = torch.arange(6)[None]
         torch.testing.assert_close(wrapped(ids).logits, native(ids).logits)
 
     @torch.inference_mode()
@@ -403,7 +404,7 @@ class LongMemEvalTests(unittest.TestCase):
         )
         configure_model(config, "full")
         model = TTCDQwen3ForCausalLM(config).eval()
-        ids = torch.arange(13)[None]
+        ids: Int[torch.Tensor, "1 13"] = torch.arange(13)[None]
         whole = model(ids, logits_to_keep=1)
         blocked = model.prefill(ids, execution_block_size=3)
         torch.testing.assert_close(whole.logits, blocked.logits)

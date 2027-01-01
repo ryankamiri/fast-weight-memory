@@ -1,6 +1,7 @@
 """Replay the exact ordered S training examples from 145 on Qwen3."""
 import json,time,math
 from pathlib import Path
+from jaxtyping import Bool, Float, Int
 import torch,modal
 from torch import nn
 from torch.nn import functional as F
@@ -31,9 +32,9 @@ class Bank(mone.Memory):
         super().__init__(att,128,4)
         self.cfg=c
         self.w=self.width
-    def split(self,x):
+    def split(self, x: Float[torch.Tensor, "B S D_model"]) -> Float[torch.Tensor, "B H S d_m"]:
         return x.reshape(*x.shape[:2],self.heads,self.width).transpose(1,2)
-    def address(self,z,i):
+    def address(self, z: Float[torch.Tensor, "B S D_proj"], i) -> Float[torch.Tensor, "B H S d_m"]:
         if i==0:
             z=z.reshape(*z.shape[:2],self.heads*self.w//self.head_dim,-1,self.head_dim).mean(3).flatten(2)
         return super().address(z,i)
@@ -50,52 +51,63 @@ def setup(model,c):
     opt.add_param_group(dict(params=list(mem[0].copy_path.parameters()),lr=c['lr'],peak=c['lr']))
     return mem,opt
 
-def segment(model,mem,ids,state,write=False,last=1):
-    x=model.model.embed_tokens(ids)
-    route=bank.mix(mem,x,write)
+def segment(model, mem, ids: Int[torch.Tensor, "B S"], state, write=False, last=1):
+    x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
+    route: Float[torch.Tensor, "B 1 S 1"] | None = bank.mix(mem,x,write)
     b,t=ids.shape
-    pos=torch.arange(t,device=x.device)
-    rope=model.model.rotary_emb(x,pos[None])
-    mask=(pos[:,None]>=pos[None,:]).repeat(1,2)
+    pos: Int[torch.Tensor, "S"] = torch.arange(t,device=x.device)
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]] = (
+        model.model.rotary_emb(x, pos[None])
+    )
+    mask: Bool[torch.Tensor, "S 2*S"] = (pos[:,None]>=pos[None,:]).repeat(1,2)
     new=[]
     for i,l in enumerate(model.model.layers):
         a=l.self_attn
-        u=l.input_layernorm(x)
-        raw=[p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
-        def heads(z):return z.view(b,t,-1,a.head_dim).transpose(1,2)
+        u: Float[torch.Tensor, "B S D_model"] = l.input_layernorm(x)
+        raw: list[Float[torch.Tensor, "B S D_proj"]] = [p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
+        def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
+            return z.view(b, t, -1, a.head_dim).transpose(1, 2)
+        q: Float[torch.Tensor, "B h_q S d_head"]
+        k: Float[torch.Tensor, "B h_kv S d_head"]
+        v: Float[torch.Tensor, "B h_kv S d_head"]
         q,k,v=map(heads,raw)
         q,k=mone.apply_rotary_pos_emb(a.q_norm(q),a.k_norm(k),*rope)
         if state is not None:
+            h: Float[torch.Tensor, "B S D_model"] | None
             h,s=bank.layer(mem[i],u,raw,rope,state[i],a.head_dim,write,route)
             if write:new.append(s)
             else:
-                mk=a.k_norm(heads(a.k_proj(h)))
+                mk: Float[torch.Tensor, "B h_kv S d_head"] = a.k_norm(heads(a.k_proj(h)))
                 _,mk=mone.apply_rotary_pos_emb(mk,mk,*rope)
                 k=torch.cat([k,mk],2)
                 v=torch.cat([v,heads(a.v_proj(h))],2)
         copies=q.size(1)//k.size(1)
-        y=F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
+        y: Float[torch.Tensor, "B h_q S d_head"] = F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
             attn_mask=mask if k.size(2)>t else None,is_causal=k.size(2)==t,scale=a.scaling)
         x=x+a.o_proj(y.transpose(1,2).flatten(2))
         x=x+l.mlp(l.post_attention_layernorm(x))
     if write:return new
     return model.lm_head(model.model.norm(x[:,-last:])).float()
 
-def encode(model,mem,x,c,off=False):
+def encode(model, mem, x: Int[torch.Tensor, "B T"], c, off=False):
     if off:return old.encode(model,mem,x,c,True)
     states=[(r.initial.unbind(),(0.,0.,0.)) for r in mem]
     for ids in x.split(c['segment'],1):states=segment(model,mem,ids,states,True)
     return old.offsets(model,mem[0].copy_path,x,c),[(w,None) for w,_ in states]
-def read(model,mem,c,st,q,prev,last):
-    ids=torch.cat((q,prev),1)
+def read(
+    model, mem, c, st, q: Int[torch.Tensor, "B S_query"], prev: Int[torch.Tensor, "B S_prefix"], last
+) -> Float[torch.Tensor, "B S_logits vocab_size"]:
+    ids: Int[torch.Tensor, "B S"] = torch.cat((q,prev),1)
     mats,banks=st
-    z=segment(model,mem,ids,banks,False,last)
+    z: Float[torch.Tensor, "B S_logits vocab_size"] = segment(model,mem,ids,banks,False,last)
     if mats is None:return z
     cp=mem[0].copy_path
+    scores: Float[torch.Tensor, "B S_query D_score"]
+    tokens: Float[torch.Tensor, "B S_query D_model"]
     scores,tokens=cp.features(model,q)
-    addr=scores[:,-24:,0].softmax(1)[:,None]@tokens[:,-24:]
+    addr: Float[torch.Tensor, "B 1 D_model"] = scores[:,-24:,0].softmax(1)[:,None]@tokens[:,-24:]
     end=prev.size(1)+1
-    vec=(addr[:,None]@mats[:,end-last:end]).squeeze(2)
+    vec: Float[torch.Tensor, "B S_logits D_model"] = (addr[:,None]@mats[:,end-last:end]).squeeze(2)
     return z+c['copy_gain']*cp.gain.clamp(-2,2).exp()*(F.normalize(vec,dim=-1)@cp.vocab.T)
 
 def forward(model,mem,c,parts):
@@ -112,7 +124,9 @@ def train_step(model,mem,opt,c,parts,i):
     stats=[]
     for group in parts:
         z,y=forward(model,mem,c,group)
-        ce=F.cross_entropy(z.flatten(0,1),y.flatten(),reduction='none').view_as(y)
+        ce: Float[torch.Tensor, "R S_target"] = F.cross_entropy(
+            z.flatten(0, 1), y.flatten(), reduction="none"
+        ).view_as(y)
         stats.append(torch.stack((ce[:,:-1].detach().mean(),ce[:,-1].detach().mean())))
         (ce.mean()/len(parts)).backward()
     grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)

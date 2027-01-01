@@ -1,5 +1,6 @@
 """Review diagnostics, December 17. Claude for Ryan. $30 Modal ceiling, separate from Group 4.
 Reads archived checkpoints only. Writes only to output/review-1217."""
+from jaxtyping import Bool, Float, Int
 from scripts.modal_nouns217 import first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F,diag,attach,origin,parent
 from scripts import modal_length222 as len222
 from unittest.mock import patch
@@ -18,7 +19,8 @@ class Full:
     @torch.no_grad()
     def prefill(self,ctx):
         from transformers import DynamicCache
-        x=h.tensor(self.model,[ctx]); cache=DynamicCache()
+        x: Int[torch.Tensor, "1 S"] = h.tensor(self.model, [ctx])
+        cache = DynamicCache()
         for off in range(0,x.size(1),2048):
             self.model.model(input_ids=x[:,off:off+2048],past_key_values=cache,use_cache=True)
         return cache,x.size(1)
@@ -28,17 +30,17 @@ class Full:
         cur=(self.shot or [])+q; ids=[]
         for _ in range(cap):
             out=self.model(input_ids=h.tensor(self.model,[cur]),past_key_values=cache,use_cache=True,logits_to_keep=1)
-            z=out.logits[0,-1].float()
+            z: Float[torch.Tensor, "vocab_size"] = out.logits[0,-1].float()
             if self.ban is not None:z=z.masked_fill(self.ban,-1e9)
             ids.append(int(z.argmax())); cur=ids[-1:]
             if ids[-1] in EOS:break
         cache.crop(n)
         return ids
 
-def placeholder_mask(model):
+def placeholder_mask(model) -> Bool[torch.Tensor, "vocab_size"]:
     from tokenizers import Tokenizer
     tok=Tokenizer.from_file('/q3/tokenizer.json') if Path('/q3/tokenizer.json').exists() else Tokenizer.from_file(str(T.parent/'146_qwen3/tokenizer.json'))
-    v=model.config.vocab_size; bad=torch.zeros(v,dtype=torch.bool)
+    v=model.config.vocab_size; bad: Bool[torch.Tensor, "vocab_size"] = torch.zeros(v,dtype=torch.bool)
     for i in range(min(v,tok.get_vocab_size())):
         w=tok.decode([i],skip_special_tokens=False).lower()
         if 'blank' in w or '_' in w or '[' in w or '…' in w or '...' in w:bad[i]=True
@@ -89,7 +91,7 @@ def lora_fit(model,ds222,c,p,commit):
             z=model(input_ids=x[sl],use_cache=False,logits_to_keep=keep).logits.float()
             loss=F.cross_entropy(z[:,:-1].flatten(0,1),lab[sl][:,-keep+1:].flatten(),reduction='sum')/(lab!=-100).sum()
             loss.backward(); tot+=float(loss.detach())
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         opt.step(); logs.append([tot,float(norm)])
         if i<2 or (i+1)%48==0:print('lora',c['name'],i+1,[round(sum(v[0] for v in logs[-48:])/len(logs[-48:]),4),round(float(norm),3)],flush=True)
     if p is not None:
@@ -127,9 +129,10 @@ class Neural:
         assert digest(pilot)==c['pilot'],'checkpoint hash'
         st=torch.load(pilot,map_location='cpu',weights_only=True)
         assert st['contract']==c['parent']
-        self.vocab=mem[0].copy_path.vocab
+        self.vocab: Float[torch.Tensor, "vocab_size D_model"] = mem[0].copy_path.vocab
         self.ad=diag.Adapter(self.vocab,mem[0].w,'address'); self.ad.load_state_dict(st['adapter'])
-        self.head=st['head'].to(dev); self.halt=st['extra']['halt'].to(dev)
+        self.head: Float[torch.Tensor, "D_model H*d_m"] = st["head"].to(dev)
+        self.halt: Float[torch.Tensor, "H*d_m+9"] = st["extra"]["halt"].to(dev)
         mods,_=attach(model,dev)
         ch={k:t for k,t in mem.named_parameters() if '.lora.' in k or k.split('.')[1] in ('initial','lr','decay','gate','scale','bias')}
         ch.update({'qwen.'+k:t for k,t in mods.named_parameters()})
@@ -139,28 +142,43 @@ class Neural:
         for t in list(mods.parameters())+list(self.ad.parameters()):t.requires_grad_(False)
         self.mem,self.r,self.d=mem,dict(r,controller='off'),mem[0].w
         self.N=len(mem); self.eos=r['eos']
-    def init(self,l):
+    def init(self, l) -> tuple[Float[torch.Tensor, "H d_m d_f"], Float[torch.Tensor, "H d_f d_m"]]:
+        x: Float[torch.Tensor, "H d_m d_base"]
+        t: Float[torch.Tensor, "H d_base d_m"]
         x,t=(F.normalize(v,dim=-2) for v in l.initial)
         return (torch.cat([x,x.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
     @torch.no_grad()
     def prefill(self,ctx,mask=None,zero=False,snaps=()):
-        ids=h.tensor(self.model,[ctx]); loc=self.ad.address(ids,self.vocab); count=0; self.stats=[]; self.snap={}
+        ids: Int[torch.Tensor, "1 S"] = h.tensor(self.model, [ctx])
+        loc: Float[torch.Tensor, "1 1 S d_m"] = self.ad.address(ids, self.vocab)
+        count = 0
+        self.stats = []
+        self.snap = {}
         cur=[None]*self.N
-        mk=None if mask is None else torch.tensor(mask,device=self.dev)
-        def step(w,mu,k,v,eta,beta):
+        mk: Int[torch.Tensor, "S"] | None = None if mask is None else torch.tensor(mask,device=self.dev)
+        def step(
+            w: tuple[Float[torch.Tensor, "*batch H d_in d_out"], ...],
+            mu: tuple[Float[torch.Tensor, "B H d_in d_out"], ...] | tuple[float, ...],
+            k: Float[torch.Tensor, "B H C d_m"],
+            v: Float[torch.Tensor, "B H C d_m"],
+            eta: Float[torch.Tensor, "B H C 1"],
+            beta: Float[torch.Tensor, "B H 1 1"],
+        ):
             nonlocal count
             i,l=divmod(count,self.N); count+=1
             k=F.normalize(k+.15*loc[:,:,512*i:512*(i+1)],dim=-1)
             if not i:
                 u,t=w; w=(torch.cat([u,u.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
             if mk is not None:
-                mm=mk[512*i:512*(i+1)]
+                mm: Int[torch.Tensor, "C"] = mk[512*i:512*(i+1)]
                 if zero:eta=eta*(mm!=0)[None,None,:,None]
             new,vel=a.update(w,mu,k,v@self.ad.value,eta,beta,'dot')
             if mk is not None and not zero:
-                e=eta[0,:,:,0].mean(0)
+                e: Float[torch.Tensor, "C"] = eta[0,:,:,0].mean(0)
                 role=[float(e[mm==j].mean()) if (mm==j).any() else None for j in range(4)]
-                rel=(sum((x-y).square().sum() for x,y in zip(new,w))/sum(y.square().sum() for y in w)).sqrt()
+                rel: Float[torch.Tensor, ""] = (
+                    sum((x - y).square().sum() for x, y in zip(new, w)) / sum(y.square().sum() for y in w)
+                ).sqrt()
                 self.stats.append([i,l,*role,float(rel),float(beta.mean())])
             cur[l]=new
             if l==self.N-1 and (i+1) in snaps:self.snap[i+1]=list(cur)
@@ -170,21 +188,44 @@ class Neural:
         assert cache is None and count==self.N*((len(ctx)+511)//512)
         return banks
     @torch.no_grad()
-    def read(self,banks,q,prior,parts_out=None):
-        q=h.tensor(self.model,[q]); prior=h.tensor(self.model,[prior]).view(1,-1).long(); size=prior.size(1)+1
-        addr=self.ad.address(torch.cat([q,prior],1),self.vocab); parts=[]
-        def recall(l,u,raw,w,route,recipe):
-            z=F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
-            delta=F.rms_norm(a.read(z,tuple(w))-a.read(z,self.init(l)),(self.d,),eps=1e-12)
-            out=(delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
+    def read(
+        self, banks, q, prior, parts_out: list[Float[torch.Tensor, "L H*d_m"]] | None = None
+    ) -> tuple[Float[torch.Tensor, "vocab_size"], Float[torch.Tensor, "S_logits vocab_size"]]:
+        q: Int[torch.Tensor, "1 S_query"] = h.tensor(self.model, [q])
+        prior: Int[torch.Tensor, "1 S_prefix"] = h.tensor(self.model, [prior]).view(1, -1).long()
+        size = prior.size(1) + 1
+        addr: Float[torch.Tensor, "1 1 S d_m"] = self.ad.address(torch.cat([q, prior], 1), self.vocab)
+        parts: list[Float[torch.Tensor, "1 S_logits H*d_m"]] = []
+        def recall(
+            l,
+            u: Float[torch.Tensor, "R S D_model"],
+            raw: Float[torch.Tensor, "R S D_q"],
+            w: tuple[Float[torch.Tensor, "B H d_m d_f"], Float[torch.Tensor, "B H d_f d_m"]],
+            route: Float[torch.Tensor, "R 1 S 1"] | None,
+            recipe,
+        ) -> Float[torch.Tensor, "R S H*d_m"]:
+            z: Float[torch.Tensor, "R H S d_m"] = F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+            delta: Float[torch.Tensor, "R H S d_m"] = F.rms_norm(
+                a.read(z, tuple(w)) - a.read(z, self.init(l)), (self.d,), eps=1e-12
+            )
+            out: Float[torch.Tensor, "R S H*d_m"] = (
+                delta.transpose(1, 2) * F.silu(l.gate(u)).unsqueeze(-1)
+            ).flatten(2)
             parts.append(out[:,-size:]); return out
         with patch.object(a,'recall',recall):
-            z=a.logits(self.model,self.mem,self.r,(None,banks,None),q,prior,size)
-        x=torch.stack(parts).mean(0)
-        aux=32*(F.normalize(F.linear(x,self.head),dim=-1)@self.vocab.T)
-        sc=z+aux; sc[:,0]=aux[:,0]
-        pos=torch.arange(size,device=self.dev).clamp(max=8)
-        halt=16*(F.normalize(x,dim=-1)@self.halt[:-9]+self.halt[-9:][pos])
+            z: Float[torch.Tensor, "1 S_logits vocab_size"] = a.logits(
+                self.model, self.mem, self.r, (None, banks, None), q, prior, size
+            )
+        x: Float[torch.Tensor, "1 S_logits H*d_m"] = torch.stack(parts).mean(0)
+        aux: Float[torch.Tensor, "1 S_logits vocab_size"] = 32 * (
+            F.normalize(F.linear(x, self.head), dim=-1) @ self.vocab.T
+        )
+        sc: Float[torch.Tensor, "1 S_logits vocab_size"] = z + aux
+        sc[:, 0] = aux[:, 0]
+        pos: Int[torch.Tensor, "S_logits"] = torch.arange(size,device=self.dev).clamp(max=8)
+        halt: Float[torch.Tensor, "1 S_logits"] = 16 * (
+            F.normalize(x, dim=-1) @ self.halt[:-9] + self.halt[-9:][pos]
+        )
         sc[:,:,self.eos]=torch.where(halt>0,1e5,-1e5); sc[:,:,151643 if self.eos==151645 else self.eos]=sc[:,:,self.eos] if self.eos!=151645 else -1e5
         if parts_out is not None:parts_out.append(torch.stack(parts)[:,0,0])
         return sc[0,-1],aux[0]

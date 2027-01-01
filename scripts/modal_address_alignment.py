@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from types import MethodType
 import modal
+from jaxtyping import Float
 import torch
 import torch.nn.functional as F
 from transformers import AutoTokenizer
@@ -159,7 +160,7 @@ def run_batch(model, cs, items, cfg, flip=False):
         sim = (keys * tap["q"][:, None, :]).sum(-1)
         similarities.append(sim.gather(1, order.argsort(1)))
     sim = torch.stack(similarities, 1)
-    align = F.cross_entropy(
+    align: Float[torch.Tensor, ""] = F.cross_entropy(
         (sim / cfg["temperature"]).flatten(0, 1), labels.repeat_interleave(len(taps))
     )
     return scores, align, sim
@@ -178,7 +179,7 @@ def advance(model, cs, items, opt, params, cfg, step):
         y = torch.tensor(
             [cs[i]["questions"][j]["answer_id"] for i, j in batch], device=scores.device
         )
-        nll = F.cross_entropy(scores, y)
+        nll: Float[torch.Tensor, ""] = F.cross_entropy(scores, y)
         loss = nll + cfg["alignment_weight"] * align if cfg["alignment_weight"] else nll
         if step == 1 and start == 0 and cfg["alignment_weight"]:
             g = torch.autograd.grad(
@@ -192,7 +193,7 @@ def advance(model, cs, items, opt, params, cfg, step):
             ("answer_nll", "alignment_loss", "total_loss"), (nll, align, loss)
         ):
             record[k] += float(t.detach()) * 0.5
-    norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
     opt.step()
     record.update(
         preclip_gradient_norm=float(norm),

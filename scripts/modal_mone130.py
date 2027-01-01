@@ -4,6 +4,7 @@ from scripts.modal_mone129 import base,m,volumes,source
 from torch import nn
 from torch.nn import functional as F
 from pathlib import Path
+from jaxtyping import Bool, Float, Int
 import torch,modal,numpy as np,json,time,math
 DIR=prev.DIR.parent/'130_mone_read'
 NAME='taal-mone130-read'
@@ -24,15 +25,25 @@ def setup(model,c):
     for r in mem:r.cfg=c
     return mem,opt
 
-def layer(r,x,raw,rope,state,dim,write):
+def layer(
+    r,
+    x: Float[torch.Tensor, "B S D_model"],
+    raw: list[Float[torch.Tensor, "B S D_proj"] | None],
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]],
+    state,
+    dim,
+    write,
+):
     w,mu=state
     c=r.cfg
-    out=None
+    out: Float[torch.Tensor, "B S H*d_m"] | None = None
     if not (write and c['clean']):
-        q=r.address(raw[0]+r.lora[0](x),0)
+        q: Float[torch.Tensor, "B H S d_m"] = r.address(raw[0]+r.lora[0](x),0)
         if c['delta'] and not write:
             with torch.autocast(x.device.type,enabled=False):
-                z=m.read(q.float(),w)-m.read(q.float(),F.normalize(F.normalize(r.initial,dim=-2),dim=-2).unbind())
+                z: Float[torch.Tensor, "B H S d_m"] = m.read(q.float(), w) - m.read(
+                    q.float(), F.normalize(F.normalize(r.initial, dim=-2), dim=-2).unbind()
+                )
                 z=F.rms_norm(z,(r.w,),eps=1e-12)
         else:z=F.rms_norm(m.read(q,w).float(),(r.w,),eps=1e-6)
         out=(z.transpose(1,2)*F.silu(r.gate(x)).unsqueeze(-1)).flatten(2)
@@ -40,39 +51,45 @@ def layer(r,x,raw,rope,state,dim,write):
     b,t,d=x.shape
     k,v=[(raw[i]+r.lora[i](x)).view(b,t,-1,dim).transpose(1,2) for i in (1,2)]
     if c['rotary']:_,k=m.apply_rotary_pos_emb(k,k,*rope)
-    def expand(z):return z.repeat_interleave(d//dim//z.size(1),1).transpose(1,2).flatten(2)
+    def expand(z: Float[torch.Tensor, "B h_kv S d_head"]) -> Float[torch.Tensor, "B S D_model"]:
+        return z.repeat_interleave(d // dim // z.size(1), 1).transpose(1, 2).flatten(2)
     k=r.address(expand(k),1)
     v=r.split(F.silu(expand(v)))
-    eta=F.softplus(r.lr(x)).transpose(1,2).unsqueeze(-1)*c['gain']
-    beta=r.decay(x.mean(1)).sigmoid()[:,:,None,None]
+    eta: Float[torch.Tensor, "B H S 1"] = F.softplus(r.lr(x)).transpose(1,2).unsqueeze(-1)*c['gain']
+    beta: Float[torch.Tensor, "B H 1 1"] = r.decay(x.mean(1)).sigmoid()[:,:,None,None]
     with torch.autocast(x.device.type,enabled=False):
         return out,m.step(w,mu,k.float(),v.float(),eta.float(),beta.float())
 
-def segment(model,mem,ids,states,write=False,last=1):
-    x=model.model.embed_tokens(ids)
+def segment(model, mem, ids: Int[torch.Tensor, "B S"], states, write=False, last=1):
+    x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
     b,t=ids.shape
-    pos=torch.arange(t,device=x.device)
-    rope=model.model.rotary_emb(x,pos[None])
-    mask=(pos[:,None]>=pos[None,:]).repeat(1,2)
+    pos: Int[torch.Tensor, "S"] = torch.arange(t,device=x.device)
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]] = (
+        model.model.rotary_emb(x, pos[None])
+    )
+    mask: Bool[torch.Tensor, "S S_kv"] = (pos[:,None]>=pos[None,:]).repeat(1,2)
     new=[]
     for i,l in enumerate(model.model.layers):
         a=l.self_attn
-        u=l.input_layernorm(x)
-        raw=[p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
-        def heads(z):
+        u: Float[torch.Tensor, "B S D_model"] = l.input_layernorm(x)
+        raw: list[Float[torch.Tensor, "B S D_proj"]] = [p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
+        def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
             return z.view(b,t,-1,a.head_dim).transpose(1,2)
+        q: Float[torch.Tensor, "B h_q S d_head"]
+        k: Float[torch.Tensor, "B h_kv S_kv d_head"]
+        v: Float[torch.Tensor, "B h_kv S_kv d_head"]
         q,k,v=map(heads,raw)
         q,k=m.apply_rotary_pos_emb(q,k,*rope)
         if mem is not None:
             h,s=layer(mem[i],u,raw,rope,states[i],a.head_dim,write)
             new.append(s)
         if mem is not None and h is not None:
-            mk=heads(a.k_proj(h.to(u.dtype)))
+            mk: Float[torch.Tensor, "B h_kv S d_head"] = heads(a.k_proj(h.to(u.dtype)))
             _,mk=m.apply_rotary_pos_emb(mk,mk,*rope)
             k=torch.cat([k,mk],2)
             v=torch.cat([v,heads(a.v_proj(h.to(u.dtype)))],2)
         copies=q.size(1)//k.size(1)
-        y=F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
+        y: Float[torch.Tensor, "B h_q S d_head"] = F.scaled_dot_product_attention(q,k.repeat_interleave(copies,1),v.repeat_interleave(copies,1),
             attn_mask=mask if k.size(2)>t else None,is_causal=k.size(2)==t,scale=a.scaling)
         x=x+a.o_proj(y.transpose(1,2).flatten(2))
         x=x+l.mlp(l.post_attention_layernorm(x))
@@ -80,12 +97,12 @@ def segment(model,mem,ids,states,write=False,last=1):
         return new
     return model.lm_head(model.model.norm(x[:,-last:])).float()
 
-def encode(model,mem,context,size=512):
+def encode(model, mem, context: Int[torch.Tensor, "B T"], size=512):
     states=[(m.initial.unbind(),(0.,0.,0.)) for m in mem]
     for ids in context.split(size,1):
         states=segment(model,mem,ids,states,True)
     return states
-def forward(model,mem,x,c,off=False):
+def forward(model, mem, x: Int[torch.Tensor, "R S"], c, off=False) -> Float[torch.Tensor, "R vocab_size"]:
     size=c['segment']
     assert torch.equal(x[::2,:2*size],x[1::2,:2*size])
     if off:
@@ -95,35 +112,37 @@ def forward(model,mem,x,c,off=False):
         w=[(tuple(t.repeat_interleave(2,0) for t in ws),None) for ws,_ in state]
     return segment(model,mem,x[:,2*size:-1],w)[:,0]
 
-def update(model,mem,opt,x,i,c):
+def update(model, mem, opt, x: Int[torch.Tensor, "R S"], i, c):
     opt.zero_grad(set_to_none=True)
     h=c['warmup']
     for g in opt.param_groups:
         g['lr']=g['peak']*i/h if i<=h else 1e-5+(g['peak']-1e-5)*.5*(1+math.cos(math.pi*(i-h)/(c['updates']-h)))
-    param=mem[-1].gate.weight
-    before=param.detach().clone()
+    param: Float[torch.Tensor, "H D_model"] = mem[-1].gate.weight
+    before: Float[torch.Tensor, "H D_model"] = param.detach().clone()
     loss=0.
     for b in x.split(c['micro']):
         with torch.autocast(x.device.type,dtype=torch.bfloat16,enabled=x.is_cuda):
-            z=forward(model,mem,b,c)
-            val=F.cross_entropy(z,b[:,-1])*len(b)/len(x)
+            z: Float[torch.Tensor, "R_micro vocab_size"] = forward(model,mem,b,c)
+            val: Float[torch.Tensor, ""] = F.cross_entropy(z,b[:,-1])*len(b)/len(x)
         val.backward()
         loss+=val.detach()
     norms=[torch.nn.utils.clip_grad_norm_(g['params'],float('inf'),error_if_nonfinite=True).item() for g in opt.param_groups]
-    grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(param-before).detach().abs().max().item()
     assert change>0 and math.isfinite(loss.item())
     return dict(step=i,nll=loss.item(),grad=grad.item(),norms=norms,change=change,lr=[g['lr'] for g in opt.param_groups])
 
 @torch.no_grad()
-def score(model,mem,x,c,off=False):
+def score(model, mem, x: Int[torch.Tensor, "R S"], c, off=False):
     with torch.autocast(x.device.type,dtype=torch.bfloat16,enabled=x.is_cuda):
-        z=torch.cat([forward(model,mem,b,c,off) for b in x.split(8)])
+        z: Float[torch.Tensor, "R vocab_size"] = torch.cat([forward(model,mem,b,c,off) for b in x.split(8)])
     assert z.isfinite().all()
-    y=x[:,-1]
-    pred=z.argmax(1)
-    margin=z.gather(1,y[:,None])-z.gather(1,y.view(-1,2).flip(1).reshape(-1,1))
+    y: Int[torch.Tensor, "R"] = x[:,-1]
+    pred: Int[torch.Tensor, "R"] = z.argmax(1)
+    margin: Float[torch.Tensor, "R 1"] = z.gather(1,y[:,None])-z.gather(1,y.view(-1,2).flip(1).reshape(-1,1))
     return dict(pred=pred.tolist(),target=y.tolist(),margin=margin.flatten().tolist(),nll=F.cross_entropy(z,y,reduction='none').tolist(),
         hits=(pred==y).sum().item(),both=(pred==y).view(-1,2).all(1).sum().item(),swap=(pred==y).view(-1,4).all(1).sum().item())
 

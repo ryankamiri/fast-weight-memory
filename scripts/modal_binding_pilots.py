@@ -5,6 +5,7 @@ from pathlib import Path
 from types import MethodType
 import time
 import modal
+from jaxtyping import Float
 import torch
 from torch.nn import functional as F
 from transformers import AutoTokenizer
@@ -135,7 +136,7 @@ def stages(small, wide, tok):
 
 
 def objective(scores, target, weight, margin):
-    nll = F.cross_entropy(scores, target)
+    nll: Float[torch.Tensor, ""] = F.cross_entropy(scores, target)
     if not weight:
         return nll, nll, None
     pair = scores.gather(
@@ -169,7 +170,7 @@ def advance(model, optimizer, params, batch, design):
         total += float(loss.detach()) * 0.5
         if aux is not None:
             binding += float(aux.detach()) * 0.5
-    norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
     optimizer.step()
     gate_norm = None
     if design["gate"]:

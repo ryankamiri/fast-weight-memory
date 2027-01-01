@@ -18,14 +18,14 @@ class SlidingWindowKVLayer(DynamicSlidingWindowLayer):
                 "max_persistent_kv_tokens must be a nonnegative integer"
             )
         self.max_persistent_kv_tokens = max_persistent_kv_tokens
-        self.positions = None
-        self.is_persistent = None
+        self.positions: Int[torch.Tensor, "S_retained"] | None = None
+        self.is_persistent: Bool[torch.Tensor, "S_retained"] | None = None
 
     def attention_metadata(
         self,
         positions: Int[torch.Tensor, "S"],
         persistent_mask: Bool[torch.Tensor, "S"] | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[Int[torch.Tensor, "S_kv"], Bool[torch.Tensor, "S_kv"]]:
         """Metadata for retained K/V plus incoming tokens, before eviction."""
         if persistent_mask is None:
             persistent_mask = torch.zeros_like(positions, dtype=torch.bool)
@@ -58,13 +58,15 @@ class SlidingWindowKVLayer(DynamicSlidingWindowLayer):
     ]:
         cache_kwargs = cache_kwargs or {}
         h_kv = key_states.shape[-2]
-        positions = torch.arange(
+        positions: Int[torch.Tensor, "S"] = torch.arange(
             self.cumulative_length, self.cumulative_length + h_kv,
             device=key_states.device,
         )
-        supplied_positions = cache_kwargs.get("cache_position")
+        supplied_positions: Int[torch.Tensor, "S"] | None = cache_kwargs.get("cache_position")
         if supplied_positions is not None and not torch.equal(supplied_positions, positions):
             raise ValueError("Cache positions must follow the session's absolute token count")
+        full_positions: Int[torch.Tensor, "S_kv"]
+        full_persistent: Bool[torch.Tensor, "S_kv"]
         full_positions, full_persistent = self.attention_metadata(
             positions, cache_kwargs.get("persistent_mask"),
         )
@@ -77,9 +79,11 @@ class SlidingWindowKVLayer(DynamicSlidingWindowLayer):
         self.cumulative_length += key_states.shape[-2]
 
         # Persistent entries are additional to the absolute-position window.
-        keep = full_persistent | (full_positions >= self.cumulative_length - (self.sliding_window - 1))
-        self.keys = full_keys[..., keep, :].contiguous()
-        self.values = full_values[..., keep, :].contiguous()
+        keep: Bool[torch.Tensor, "S_kv"] = full_persistent | (
+            full_positions >= self.cumulative_length - (self.sliding_window - 1)
+        )
+        self.keys: Float[torch.Tensor, "B h_kv S_retained d_head"] = full_keys[..., keep, :].contiguous()
+        self.values: Float[torch.Tensor, "B h_kv S_retained d_head"] = full_values[..., keep, :].contiguous()
         self.positions = full_positions[keep]
         self.is_persistent = full_persistent[keep]
 
@@ -87,7 +91,7 @@ class SlidingWindowKVLayer(DynamicSlidingWindowLayer):
         # block need older keys than its final query does.
         return full_keys, full_values
 
-    def get_mask_sizes(self, cache_position):
+    def get_mask_sizes(self, cache_position: Int[torch.Tensor, "S"]):
         if self.is_persistent is not None and self.is_persistent.any():
             raise ValueError("Persistent caches require explicit attention_metadata, not a contiguous offset")
         return super().get_mask_sizes(cache_position)
@@ -153,12 +157,12 @@ class SlidingWindowKVCache(Cache):
             raise ValueError(
                 "persistent_mask must be boolean [S] on the input device"
             )
-        additions = positions[persistent_mask]
+        additions: Int[torch.Tensor, "P_new"] = positions[persistent_mask]
         (num_additions,) = additions.shape
         if num_additions == 0:
             return
         if self.persistent_positions is None:
-            already_registered = torch.zeros_like(additions, dtype=torch.bool)
+            already_registered: Bool[torch.Tensor, "P_new"] = torch.zeros_like(additions, dtype=torch.bool)
         else:
             if self.persistent_positions.device != positions.device:
                 raise ValueError("Persistent positions must remain on one device")
@@ -172,7 +176,7 @@ class SlidingWindowKVCache(Cache):
                 "processed"
             )
         if self.persistent_positions is None:
-            combined = torch.unique(additions, sorted=True)
+            combined: Int[torch.Tensor, "P_unique"] = torch.unique(additions, sorted=True)
         else:
             combined = torch.unique(
                 torch.cat((self.persistent_positions, additions)),
@@ -225,7 +229,7 @@ class SlidingWindowKVCache(Cache):
                 "Register persistent positions on SlidingWindowKVCache instead "
                 "of passing persistent_mask through attention"
             )
-        positions = cache_kwargs.get("cache_position")
+        positions: Int[torch.Tensor, "S"] | None = cache_kwargs.get("cache_position")
         if positions is None:
             S = key_states.shape[-2]
             start = self.layers[layer_idx].cumulative_length

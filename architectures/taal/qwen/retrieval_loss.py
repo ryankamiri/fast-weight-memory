@@ -3,7 +3,7 @@
 import math
 
 import torch
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int
 from torch import nn
 
 from architectures.shared.qwen.causal_lm import causal_lm_loss
@@ -17,15 +17,15 @@ def weighted_token_loss(
     eos_weight: float,
 ) -> Float[torch.Tensor, ""]:
     """Adjust the EOS coefficient while retaining the original token denominator."""
-    base = causal_lm_loss(lm_head, hidden_states, labels)
+    base: Float[torch.Tensor, ""] = causal_lm_loss(lm_head, hidden_states, labels)
     if eos_weight == 1.0:
         return base
 
-    eos = labels == eos_token_id
-    count = eos[:, 1:].sum()
+    eos: Bool[torch.Tensor, "B S"] = labels == eos_token_id
+    count: Int[torch.Tensor, ""] = eos[:, 1:].sum()
     if not bool(count):
         return base
-    eos_loss = causal_lm_loss(lm_head, hidden_states, labels.masked_fill(~eos, -100))
+    eos_loss: Float[torch.Tensor, ""] = causal_lm_loss(lm_head, hidden_states, labels.masked_fill(~eos, -100))
     return base + (eos_weight - 1.0) * eos_loss * count / (labels[:, 1:] != -100).sum()
 
 
@@ -51,8 +51,10 @@ def retrieval_loss(
 
     # Match independent B=1 losses even when answers have different lengths.
     batch, length = labels.shape
-    rows = hidden_states.reshape(batch, length - 1, hidden_states.shape[-1])
-    losses = [
+    rows: Float[torch.Tensor, "B S-1 D_model"] = hidden_states.reshape(
+        batch, length - 1, hidden_states.shape[-1]
+    )
+    losses: list[Float[torch.Tensor, ""]] = [
         weighted_token_loss(lm_head, rows[i], labels[i:i + 1], eos_token_id, eos_weight)
         for i in range(batch)
     ]

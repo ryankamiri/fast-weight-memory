@@ -1,5 +1,6 @@
 """Fresh interaction replication and independent neural-only acquisition tests."""
 from scripts import modal_confirm167 as b
+from jaxtyping import Float, Int
 from scripts.modal_confirm167 import a,s,w,m,h,u,F,torch,modal,json,time,digest,Path
 import random
 NAME='taal-168-neural-recall'
@@ -78,15 +79,17 @@ def fit(model,c,ds,p,tok,commit):
                 rng.shuffle(pool)
             r=rows[pool.pop()]
             x,q=ids(model,r)
-            y=h.tensor(model,[r['y']])
+            y: Int[torch.Tensor, "R S_target"] = h.tensor(model,[r['y']])
             for g in opt.param_groups:g['lr']=g['peak']*c['rate']*min(1.,(len(logs)+1)/8)
             opt.zero_grad(set_to_none=True)
             st=write(model,mem,x,c['chunk'])
             z=a.logits(model,mem,ct,c,st,q,y[:,:-1],y.size(1))
             losses=F.cross_entropy(z[0],y[0],reduction='none')
-            loss=losses.mean()
+            loss: Float[torch.Tensor, ""] = losses.mean()
             loss.backward()
-            norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+            norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+                mem.parameters(), 1.0, error_if_nonfinite=True
+            )
             start=mem[-1].initial.detach().clone()
             opt.step()
             logs.append(dict(step=len(logs)+1,phase=phase,gold=r['gold'],loss=loss.item(),value=losses[:-1].mean().item(),norm=norm.item(),delta=(start-mem[-1].initial).abs().max().item()))

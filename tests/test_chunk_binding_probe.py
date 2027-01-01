@@ -1,5 +1,6 @@
 import copy
 import json
+from jaxtyping import Int
 import torch
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -44,7 +45,7 @@ def test_c8_capture_replay_and_serialization(tmp_path):
     (tmp_path/'trace.json').write_text(text)
     assert json.loads(text)['example_ids']==['0','1']
     for k,v in before.items():torch.testing.assert_close(v,model.state_dict()[k],atol=0,rtol=0)
-    ids=torch.tensor([r['prompt_input_ids'] for r in rows])
+    ids: Int[torch.Tensor, "B S"] = torch.tensor([r['prompt_input_ids'] for r in rows])
     with torch.inference_mode():
         a=model.prefill(ids).logits
         with ChunkBindingProbe(model,rows): b=model.prefill(ids).logits

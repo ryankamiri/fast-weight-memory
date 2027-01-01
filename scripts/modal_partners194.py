@@ -1,6 +1,7 @@
 """Resume the 2048-word decoder with fixed memory. Match exposure by word, name and position."""
 from scripts import modal_scale193 as old
 from scripts import modal_decoder191 as dec
+from jaxtyping import Float, Int
 from scripts.modal_decoder191 import prev,w,a,s,h,m,e,cap,torch,json,time,digest,Path,modal,F
 NAME='taal-194-partner-control'
 ROOT=a.ROOT.parent/NAME
@@ -32,7 +33,7 @@ def train_decoder(model,mem,r,c,rows,vocab,state):
     count=2*len(rows)
     base=torch.empty(count,2,len(vocab),device=model.device)
     x=torch.empty(count,2,initial.size(1),device=model.device)
-    y=torch.empty(count,2,dtype=torch.long,device=model.device)
+    y: Int[torch.Tensor, "count 2"] = torch.empty(count,2,dtype=torch.long,device=model.device)
     j=0
     for rep,native,labels in dec.features(model,mem,r,rows,True):
         end=j+len(rep)
@@ -55,7 +56,9 @@ def train_decoder(model,mem,r,c,rows,vocab,state):
             loss=nll.mean()+.2*F.cross_entropy(aux[:,0],target[:,0])
             opt.zero_grad(set_to_none=True)
             loss.backward()
-            norm=torch.nn.utils.clip_grad_norm_([param],1.,error_if_nonfinite=True)
+            norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+                [param], 1.0, error_if_nonfinite=True
+            )
             opt.step()
             logs.append([float(loss.detach()),float(nll[:,0].detach().mean()),float(norm)])
             if len(logs)==1 or len(logs)%128==0:print('step',c['name'],len(logs),logs[-1],float((param.detach()-initial).norm()),flush=True)

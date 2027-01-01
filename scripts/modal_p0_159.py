@@ -1,5 +1,6 @@
 """Paired specialist ablations and replay across independent data orders."""
 from scripts import modal_hill156 as m
+from jaxtyping import Float
 from scripts.modal_hill156 import s,h,g,u,F,time,torch,modal,json,Path
 import random,math,hashlib
 NAME='taal-159-p0'
@@ -85,7 +86,9 @@ def update(model,mem,opt,recipe,c,r):
     values=F.cross_entropy(logits[0],y[0],reduction='none')
     loss=values.mean()
     loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     watched={'where':mem[0].copy_path.where.weight,'initial':mem[-1].initial}
     before={k:p.detach().clone() for k,p in watched.items()}
     opt.step()

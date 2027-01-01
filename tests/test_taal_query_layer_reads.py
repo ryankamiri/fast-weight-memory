@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Int
 import torch
 import yaml
 
@@ -76,7 +77,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
     def test_last_layer_mask_keeps_exact_writes_and_all_on_off_endpoints(self):
         model = self.model()
         prefix = model.prefill(torch.tensor([[1, 2, 3, 4, 5, 6]]), execution_block_size=3).state
-        query = torch.tensor([[7, 8, 9]])
+        query: Int[torch.Tensor, "1 3"] = torch.tensor([[7, 8, 9]])
         def run(layers, scale=1.0):
             recorder = TaalTraceRecorder(model, [0, 1, 2], 3, position_offset=6)
             with memory_execution_controls(model, read_layers=layers), recorder:
@@ -112,7 +113,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
     def test_early_mask_leaves_write_rules_on_but_can_change_downstream_writes(self):
         model = self.model()
         prefix = model.prefill(torch.tensor([[1, 2, 3, 4, 5, 6]]), execution_block_size=3).state
-        query = torch.tensor([[7, 8, 9]])
+        query: Int[torch.Tensor, "1 3"] = torch.tensor([[7, 8, 9]])
         baseline = model.prefill(query, state=fork_session_state(prefix, prefix.memory_states),
                                  execution_block_size=2, prepend_memory_tokens=False)
         recorder = TaalTraceRecorder(model, [0, 1, 2], 3, position_offset=6)
@@ -131,7 +132,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
     def test_exact_replay_isolates_early_read_mask_and_restores_hooks(self):
         model = self.model()
         prefix = model.prefill(torch.tensor([[1, 2, 3, 4, 5, 6]]), execution_block_size=3).state
-        query = torch.tensor([[7, 8, 9]])
+        query: Int[torch.Tensor, "1 3"] = torch.tensor([[7, 8, 9]])
         original_methods = [layer.taal.neural_memory._process_chunk for layer in model.model.layers]
         reference = QueryWriteReplay(model, token_count=3)
         native_trace = TaalTraceRecorder(model, [0, 1, 2], 3, position_offset=6)

@@ -1,4 +1,5 @@
 import json
+from jaxtyping import Int
 import torch
 import pytest
 from tests.test_qwen_heads import fixture
@@ -33,7 +34,7 @@ def test_resume(arm,tmp_path):
     contract=dict(config=cfg)
     mem=g.p.build(model,cfg)
     assert mem['0'].additive==(arm!='D')
-    x=torch.randint(1,38,(8,16))
+    x: Int[torch.Tensor, "8 16"] = torch.randint(1,38,(8,16))
     rows=[(u.tolist(),j%2+1) for j,u in enumerate(x)]
     data={s:rows for s in ('train','held','keys')}
     a,b=tmp_path/'full',tmp_path/'resumed'

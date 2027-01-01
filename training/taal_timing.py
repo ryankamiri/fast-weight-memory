@@ -8,6 +8,7 @@ from collections import defaultdict
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
+from jaxtyping import Float
 import torch
 
 from evaluation.storage import append_result
@@ -75,7 +76,9 @@ class TaalMicrobatchTimer:
             calls.append({})
         calls[-1][name] = (time.perf_counter(), event)
 
-    def _backward_mark(self, layer, name, gradient):
+    def _backward_mark(
+        self, layer, name, gradient: Float[torch.Tensor, "B S D_model"]
+    ) -> Float[torch.Tensor, "B S D_model"]:
         event = None
         if self.device.type == "cuda":
             event = torch.cuda.Event(enable_timing=True)

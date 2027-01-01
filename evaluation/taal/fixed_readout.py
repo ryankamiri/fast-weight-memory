@@ -3,6 +3,7 @@ import copy
 from dataclasses import replace
 import hashlib
 from types import MethodType
+from jaxtyping import Bool, Float, Int, Shaped
 import torch
 import torch.nn.functional as F
 from architectures.taal.qwen.state import TaalModelState
@@ -26,13 +27,22 @@ def configure_reader(model):
 class FixedReads:
     def __init__(self,model):self.model,self.originals=model,{}
     def __enter__(self):
-        def forward(memory,inputs,state=None,write_mask=None):
+        def forward(
+            memory,
+            inputs: Float[torch.Tensor, "B S D"],
+            state=None,
+            write_mask: Bool[torch.Tensor, "B S"] | None = None,
+        ):
             if state is None or state.pending_count:raise ValueError('Completed snapshot required')
             if memory.config.pre_rmsnorm:
                 inputs=F.rms_norm(inputs.float(),(inputs.shape[-1],),eps=memory.config.normalization_eps).to(inputs.dtype)
+            q: Float[torch.Tensor, "B S D"]
+            history: Float[torch.Tensor, "B D S_history"]
             q,history=memory.query_conv(memory.query_projection(inputs),state.query_conv_history)
             q=F.normalize(memory.activation(q),dim=-1,eps=1e-6)
-            output=memory.memory_mlp(q.float(),weights=state.weights).predicted_values.to(inputs.dtype)
+            output: Float[torch.Tensor, "B S D"] = memory.memory_mlp(
+                q.float(), weights=state.weights
+            ).predicted_values.to(inputs.dtype)
             return output,replace(state,query_conv_history=history)
         for i,block in enumerate(self.model.model.layers):
             memory=block.taal.neural_memory;self.originals[i]=memory.forward
@@ -44,7 +54,8 @@ class FixedReads:
 
 def cpu_snapshot(state):
     result=copy.deepcopy(state)
-    def cpu(x):return x.detach().cpu().clone()
+    def cpu(x: Shaped[torch.Tensor, "*axes"]) -> Shaped[torch.Tensor, "*axes"]:
+        return x.detach().cpu().clone()
     result.memory_states={l:map_neural_state(s,cpu) for l,s in state.memory_states.items()}
     cache=result.past_key_values
     for layer in cache.layers:
@@ -66,7 +77,12 @@ def pack_states(states,device,weight_donors=None):
     memories={}
     for l in first.memory_states:
         items=[s.memory_states[l] for s in states]
-        def join_field(name):
+        def join_field(name) -> (
+            dict[str, Float[torch.Tensor, "B *param"]]
+            | Float[torch.Tensor, "B D"]
+            | Float[torch.Tensor, "B D S_history"]
+            | None
+        ):
             vals=[getattr(s,name) for s in items]
             if vals[0] is None:return None
             if isinstance(vals[0],dict):return {k:torch.cat([x[k] for x in vals],0).to(device).clone() for k in vals[0]}
@@ -92,7 +108,7 @@ def bank_digest(bank):
     return h.hexdigest()
 
 
-def query_logits(model,bank,contexts,items,scale=1.,swap=False):
+def query_logits(model, bank, contexts, items, scale=1.0, swap=False) -> Float[torch.Tensor, "B vocab_size"]:
     device=next(model.parameters()).device
     states=[bank[i] for i,j in items]
     donors=None
@@ -101,7 +117,7 @@ def query_logits(model,bank,contexts,items,scale=1.,swap=False):
         donors=[bank[lookup[(contexts[i]['family'],1-contexts[i]['assignment_index'],tuple(contexts[i]['fact_order']))]] for i,j in items]
     state=pack_states(states,device,donors)
     suffixes=[contexts[i]['questions'][j]['prompt_input_ids'][len(contexts[i]['prefix_ids']):] for i,j in items]
-    ids=torch.tensor(suffixes,device=device)
+    ids: Int[torch.Tensor, "B S"] = torch.tensor(suffixes,device=device)
     with FixedReads(model):
         out=model(ids,state=state,use_cache=True,prepend_memory_tokens=False,logits_to_keep=1,memory_read_scale=float(scale))
     for l,previous in state.memory_states.items():

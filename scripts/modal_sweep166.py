@@ -1,6 +1,7 @@
 """Fixed token budgets, matched factual edits and memory-channel exchanges."""
 from contextlib import contextmanager
 from scripts import modal_paths166 as p
+from jaxtyping import Bool, Int
 from scripts.modal_paths166 import DIR,w,s,h,m,u,digest,time,torch,F,modal,Path,json
 NAME='taal-166-window-density'
 ROOT=w.ROOT.parent/NAME
@@ -9,7 +10,7 @@ image=h.image.add_local_file(DIR/'sweep-data.json','/sweep166.json')
 
 
 def region(n,window,device):
-    a=torch.arange(n,device=device)
+    a: Int[torch.Tensor, "n"] = torch.arange(n,device=device)
     delta=a[:,None]-a[None,:]
     return ((delta>=0)&(delta<window))[None,None]
 
@@ -40,7 +41,7 @@ def reference(model,r,window,tok,check=False):
     ids=r['ctx']+r['q']
     n=len(ids)
     a=h.tensor(model,[ids])
-    mask=region(n,window,a.device) if window else None
+    mask: Bool[torch.Tensor, "1 1 S S_kv"] | None = region(n,window,a.device) if window else None
     out=model(input_ids=a,attention_mask=mask,use_cache=True,logits_to_keep=1)
     gen=[]
     stop=False
@@ -77,7 +78,7 @@ def reference(model,r,window,tok,check=False):
 def trace(model,mem,cfg,st,r,tok,pair):
     gen=[]
     stop=False
-    q=h.tensor(model,[r['q']])
+    q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
     boost=w.bonus(model,mem,cfg,st[0],q)[0]
     for j in range(10):
         base=s.segment(model,mem,h.tensor(model,[r['q']+gen]),st[1])[0,-1]

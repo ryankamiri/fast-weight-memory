@@ -2,6 +2,7 @@
 import json,time
 from pathlib import Path
 import modal
+from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from safetensors.torch import save_file
@@ -28,11 +29,16 @@ def recipe(arm):
 
 def evaluate(model,bank,cs,split,arm,flip=False,scale=1.):
     idx=[i for i,c in enumerate(cs) if c['split']==split];items=[(i,j) for i in idx for j in (0,1)]
-    labels=torch.tensor([c['labels'] for c in cs]);pred=torch.full_like(labels,-1);losses=[];tokens=[]
+    labels: Int[torch.Tensor, "B S"] = torch.tensor([c["labels"] for c in cs])
+    pred: Int[torch.Tensor, "B S"] = torch.full_like(labels, -1)
+    losses = []
+    tokens = []
     with torch.no_grad():
         for start in range(0,len(items),4):
-            batch=items[start:start+4];scores=logits(model,bank,cs,batch,arm,flip,scale)
-            targets=torch.tensor([cs[i]['questions'][j]['answer_id'] for i,j in batch],device=scores.device)
+            batch=items[start:start+4];scores: Float[torch.Tensor, "B vocab_size"] = logits(model,bank,cs,batch,arm,flip,scale)
+            targets: Int[torch.Tensor, "B"] = torch.tensor(
+                [cs[i]["questions"][j]["answer_id"] for i, j in batch], device=scores.device
+            )
             losses.extend(F.cross_entropy(scores.float(),targets,reduction='none').cpu().tolist())
             for (i,j),token in zip(batch,scores.argmax(-1).cpu().tolist()):
                 mapping={q['answer_id']:cs[i]['labels'][k] for k,q in enumerate(cs[i]['questions'])}
@@ -53,12 +59,15 @@ def train_loop(model,bank,cs,arm,output,progress,deadline,max_steps=128):
         batch=groups[(step-1)%len(groups)];opt.zero_grad();total=0.
         before=params[-1].detach().clone()
         for start in range(0,len(batch),4):
-            items=batch[start:start+4];scores=logits(model,bank,cs,items,arm)
-            targets=torch.tensor([cs[i]['questions'][j]['answer_id'] for i,j in items],device=scores.device)
-            loss=F.cross_entropy(scores.float(),targets)
+            items=batch[start:start+4];scores: Float[torch.Tensor, "B vocab_size"] = logits(model,bank,cs,items,arm)
+            targets: Int[torch.Tensor, "B"] = torch.tensor(
+                [cs[i]["questions"][j]["answer_id"] for i, j in items], device=scores.device
+            )
+            loss: Float[torch.Tensor, ""] = F.cross_entropy(scores.float(),targets)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite loss')
             (loss*len(items)/len(batch)).backward();total+=float(loss.detach())*len(items)/len(batch)
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True);opt.step()
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+        opt.step()
         record={'step':step,'answer_nll':total,'preclip_gradient_norm':float(norm),'parameter_delta':float((params[-1].detach()-before).norm()),'presentations':step*len(batch)}
         history.append(record)
         if step in (1,2,4) or step%16==0:

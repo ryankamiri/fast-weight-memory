@@ -1,6 +1,7 @@
 import copy
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 from torch import nn
 
@@ -88,9 +89,11 @@ class TaalMinibatchTests(unittest.TestCase):
             torch.testing.assert_close(observed[name][lane:lane + 1], value, rtol=3e-5, atol=2e-6, msg=name)
 
     def test_inner_clipping_is_per_session_and_outer_gradients_stay_separate(self):
-        values = torch.tensor([[[3.0, 4.0]], [[0.03, 0.04]]], requires_grad=True)
+        values: Float[torch.Tensor, "2 1 2"] = torch.tensor(
+            [[[3.0, 4.0]], [[0.03, 0.04]]], requires_grad=True
+        )
         actual = clip_write_gradient(ChunkGradientResult({"weight": values}), 1.0).chunk_gradients["weight"]
-        expected = torch.tensor([[[0.6, 0.8]], [[0.03, 0.04]]])
+        expected: Float[torch.Tensor, "2 1 2"] = torch.tensor([[[0.6, 0.8]], [[0.03, 0.04]]])
         torch.testing.assert_close(actual, expected)
         actual[0].square().sum().backward()
         torch.testing.assert_close(values.grad[1], torch.zeros_like(values.grad[1]), rtol=0, atol=0)
@@ -106,7 +109,7 @@ class TaalMinibatchTests(unittest.TestCase):
                     reference = copy.deepcopy(memory)
                     inputs = (torch.randn(B, 8, 4) * 3).requires_grad_()
                     independent_inputs = inputs.detach().clone().requires_grad_()
-                    mask = torch.ones(B, 8, dtype=torch.bool)
+                    mask: Bool[torch.Tensor, "B 8"] = torch.ones(B, 8, dtype=torch.bool)
                     mask[0, 3] = False
                     output, state = memory(inputs, write_mask=mask)
                     loss = output[:, -2:].square().mean()
@@ -127,9 +130,9 @@ class TaalMinibatchTests(unittest.TestCase):
             with self.subTest(eos_weight=eos_weight):
                 head = nn.Linear(5, 11, bias=False)
                 reference_head = copy.deepcopy(head)
-                hidden = torch.randn(3, 6, 5, requires_grad=True)
-                independent_hidden = hidden.detach().clone().requires_grad_()
-                labels = torch.tensor([
+                hidden: Float[torch.Tensor, "3 6 5"] = torch.randn(3, 6, 5, requires_grad=True)
+                independent_hidden: Float[torch.Tensor, "3 6 5"] = hidden.detach().clone().requires_grad_()
+                labels: Int[torch.Tensor, "3 7"] = torch.tensor([
                     [-100, -100, -100, -100, 3, 4, 10],
                     [-100, 2, 3, 4, 10, -100, -100],
                     [-100, -100, 6, 10, -100, -100, -100],
@@ -159,9 +162,9 @@ class TaalMinibatchTests(unittest.TestCase):
                             batched.gradient_checkpointing_enable()
                             reference.gradient_checkpointing_enable()
                         lengths = [7, 11, 8, 10][:B]
-                        ids = torch.zeros(B, max(lengths), dtype=torch.long)
+                        ids: Int[torch.Tensor, "B S"] = torch.zeros(B, max(lengths), dtype=torch.long)
                         labels = torch.full_like(ids, -100)
-                        mask = torch.zeros_like(ids, dtype=torch.bool)
+                        mask: Bool[torch.Tensor, "B S"] = torch.zeros_like(ids, dtype=torch.bool)
                         for lane, length in enumerate(lengths):
                             ids[lane, :length] = torch.randint(1, 47, (length,))
                             ids[lane, length - 1] = 47
@@ -205,7 +208,7 @@ class TaalMinibatchTests(unittest.TestCase):
         for B in (2, 4):
             with self.subTest(B=B), torch.no_grad():
                 model = tiny_model().eval()
-                ids = torch.randint(1, 47, (B, 11))
+                ids: Int[torch.Tensor, "B 11"] = torch.randint(1, 47, (B, 11))
                 batched = model(ids[:, :9], use_cache=True)
                 for position in (9, 10):
                     batched = model(ids[:, position:position + 1], state=batched.state, use_cache=True)
@@ -225,8 +228,9 @@ class TaalMinibatchTests(unittest.TestCase):
 
     def test_lane_perturbation_does_not_change_other_outputs_or_memory(self):
         model = tiny_model().eval()
-        ids = torch.randint(1, 47, (4, 9))
-        changed = ids.clone(); changed[2] = torch.randint(1, 47, (9,))
+        ids: Int[torch.Tensor, "4 9"] = torch.randint(1, 47, (4, 9))
+        changed: Int[torch.Tensor, "4 9"] = ids.clone()
+        changed[2] = torch.randint(1, 47, (9,))
         with torch.no_grad():
             before = model(ids, use_cache=True)
             after = model(changed, use_cache=True)
@@ -250,8 +254,10 @@ class TaalMinibatchTests(unittest.TestCase):
             def count_call(module, arguments, index=index):
                 calls[index] += 1
             handles.append(layer.taal.neural_memory.register_forward_pre_hook(count_call))
-        ids = torch.randint(1, 47, (2, 9)); ids[:, -1] = 47
-        labels = torch.full_like(ids, -100); labels[:, -3:] = ids[:, -3:]
+        ids: Int[torch.Tensor, "2 9"] = torch.randint(1, 47, (2, 9))
+        ids[:, -1] = 47
+        labels: Int[torch.Tensor, "2 9"] = torch.full_like(ids, -100)
+        labels[:, -3:] = ids[:, -3:]
         outputs = []
         try:
             for model in (ordinary, checked):

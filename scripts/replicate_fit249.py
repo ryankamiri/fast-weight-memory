@@ -1,6 +1,7 @@
 """Joint F trainer for 249. The read and write calculations mirror study 244."""
 from pathlib import Path
 import random
+from jaxtyping import Float, Int
 from scripts.modal_stress220 import first, diag, attach, a, s, h, torch, digest, F, patch
 
 def prepare(model,base,ds,n,p,commit,report):
@@ -67,7 +68,7 @@ def build(model,c,pre=None):
     route_test='native'
     n=1
     def write(bs,track=False):
-        ids=h.tensor(model,[b['ctx'] for b in bs])
+        ids: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx'] for b in bs])
 
         loc=ad.address(ids,vocab)
         count=0
@@ -94,9 +95,11 @@ def build(model,c,pre=None):
         return banks,keys,history,changes
     def read(bs,banks,keys,prior=None):
         rows=[t for b in bs for t in b['rows']]
-        q=h.tensor(model,[t['q'] for t in rows])
+        q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[t['q'] for t in rows])
         L=max(len(t['y']) for t in rows)
-        y=h.tensor(model,[t['y']+[r['eos']]*(L-len(t['y'])) for t in rows])
+        y: Int[torch.Tensor, "R S_target"] = h.tensor(
+            model, [t["y"] + [r["eos"]] * (L - len(t["y"])) for t in rows]
+        )
         mask=torch.arange(L,device=dev)[None,:]<h.tensor(model,[len(t['y']) for t in rows])[:,None]
         if prior is None:prior=y[:,:-1]
         size=prior.size(1)+1
@@ -104,6 +107,8 @@ def build(model,c,pre=None):
         parts=[]; sims=[]
         def recall(l,u,raw,w,route,recipe):
             z=F.normalize(l.address(raw+l.lora[0](u),0)+(0 if kind=="no-id" else .15)*addr,dim=-1)
+            x: Float[torch.Tensor, "H d_m d_m"]
+            t: Float[torch.Tensor, "H d_m d_m"]
             x,t=(F.normalize(t,dim=-2) for t in l.initial)
             init=(torch.cat([x,x.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
             def apply(weights):
@@ -250,11 +255,11 @@ def run(model,c,ds,p,commit,report,local=False):
         z,y,mask,halt=predict(b)
         eos=orig['contract']['recipe']['eos']
         valid=mask&(y!=eos)
-        ce=F.cross_entropy(z[valid],y[valid])
+        ce: Float[torch.Tensor, ""] = F.cross_entropy(z[valid],y[valid])
         loss=ce+F.binary_cross_entropy_with_logits(halt[mask],(y[mask]==eos).float())
         loss=loss+.5*(F.softplus(1-halt[mask&(y==eos)])+F.softplus(1+halt.masked_fill(~valid,-torch.inf).max(1).values)).mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         watch=[group['params'][0] for group in opt.param_groups if group['name'] in ('decoder','core')]
         before=[v.detach().clone() for v in watch]
         opt.step()

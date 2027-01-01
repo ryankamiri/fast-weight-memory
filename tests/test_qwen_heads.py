@@ -1,6 +1,7 @@
 import json, time
 from pathlib import Path
 import pytest
+from jaxtyping import Float, Int
 import torch
 from tests.test_address_alignment import tiny
 from architectures.taal.qwen.configuration import TaalQwen3Config
@@ -40,9 +41,13 @@ def fixture(arm):
 
 
 def test_gradient():
+    a: Float[torch.Tensor, "2 3 4 4"]
+    b: Float[torch.Tensor, "2 3 4 4"]
     a, b = [torch.randn(2, 3, 4, 4, requires_grad=True) for _ in range(2)]
+    k: Float[torch.Tensor, "2 3 8 4"]
+    v: Float[torch.Tensor, "2 3 8 4"]
     k, v = torch.randn(2, 2, 3, 8, 4)
-    s = torch.rand(2, 3, 8, 1)
+    s: Float[torch.Tensor, "2 3 8 1"] = torch.rand(2, 3, 8, 1)
     loss = ((torch.nn.functional.silu(k @ a) @ b - v).square() * s).sum() / 4
     torch.testing.assert_close(
         gradients(a, b, k, v, s), torch.autograd.grad(loss, (a, b))
@@ -73,7 +78,7 @@ def test_fit(arm, tmp_path):
 def test_causal(arm):
     m, cs, cfg = fixture(arm)
     mem = make_memories(m, cfg)
-    ids = torch.randint(1, 38, (2, 33))
+    ids: Int[torch.Tensor, "2 33"] = torch.randint(1, 38, (2, 33))
     full = hidden(m, mem, ids, 16)
     for end in (7, 8, 9, 16, 29):
         torch.testing.assert_close(
@@ -117,8 +122,10 @@ def test_real_prompt_dimensions(arm):
         arm,
     )
     assert m.banks == cfg["banks"]
-    x = torch.randn(1, t, 1024)
-    q = torch.randn(1, t, 16, 128)
+    x: Float[torch.Tensor, "1 t 1024"] = torch.randn(1, t, 1024)
+    q: Float[torch.Tensor, "1 t 16 128"] = torch.randn(1, t, 16, 128)
+    k: Float[torch.Tensor, "1 t 8 128"]
+    v: Float[torch.Tensor, "1 t 8 128"]
     k, v = torch.randn(2, 1, t, 8, 128)
     y = m(x, q, k, v)
     assert y.shape == q.shape

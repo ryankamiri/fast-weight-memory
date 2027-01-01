@@ -2,7 +2,7 @@ import copy
 import unittest
 
 import torch
-from jaxtyping import TypeCheckError
+from jaxtyping import Float, TypeCheckError
 from torch.nn import functional as F
 from transformers import Qwen3Config
 from transformers.models.qwen3.modeling_qwen3 import Qwen3MLP
@@ -15,8 +15,8 @@ class MLPTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(12)
         self.config = Qwen3Config(hidden_size=8, intermediate_size=12)
-        self.teacher = torch.randn(2, 7, 8)
-        self.student = torch.randn(2, 7, 8)
+        self.teacher: Float[torch.Tensor, "2 7 8"] = torch.randn(2, 7, 8)
+        self.student: Float[torch.Tensor, "2 7 8"] = torch.randn(2, 7, 8)
 
     def model(self, **kwargs):
         return TTCDQwen3MLP(self.config, is_fast_weight_layer=True, chunk_size=3, **kwargs)
@@ -126,7 +126,7 @@ class MLPTests(unittest.TestCase):
         with torch.no_grad():
             model.W_proj.normal_()
             model.beta_proj.normal_()
-        initial = torch.randn(2, 8, 12) * 0.01
+        initial: Float[torch.Tensor, "2 8 12"] = torch.randn(2, 8, 12) * 0.01
         initial_copy = initial.clone()
         expected_state = initial.clone()
         teacher = model.act_fn(model.gate_proj(self.teacher)) * model.up_proj(self.teacher)
@@ -171,7 +171,7 @@ class MLPTests(unittest.TestCase):
             model.student_conv.weight[..., -1] = 1
         teacher = self.teacher[:, :3]
         student = self.student[:, :3]
-        initial = torch.randn(2, 8, 12) * 0.01
+        initial: Float[torch.Tensor, "2 8 12"] = torch.randn(2, 8, 12) * 0.01
         z_teacher = model.act_fn(model.gate_proj(teacher)) * model.up_proj(teacher)
         expected = model.down_proj(z_teacher) + torch.bmm(z_teacher, initial.transpose(1, 2))
         baseline, baseline_state = model(teacher, student, state=TTCDMLPState(initial))
@@ -297,7 +297,7 @@ class MLPTests(unittest.TestCase):
             _, pending = model(self.teacher[:, :2], self.student[:, :2], state=initial)
             expected = pending.W_fast + model.lr * (pending.pending_r.transpose(1, 2) @ pending.pending_k)
         # Complete the chunk with zero features (no additional write).
-        zero = torch.zeros(2, 1, 8)
+        zero: Float[torch.Tensor, "2 1 8"] = torch.zeros(2, 1, 8)
         with torch.autocast("cpu", dtype=torch.bfloat16):
             output, committed = model(zero, zero, state=pending)
         self.assertEqual(output.dtype, torch.bfloat16)

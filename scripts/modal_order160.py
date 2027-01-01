@@ -1,5 +1,6 @@
 """Order by copy addressing, paired continuations of adaptive."""
 from scripts import modal_p0_159 as w
+from jaxtyping import Float
 from scripts.modal_p0_159 import m,h,s,g,u,torch,modal,json,time,Path,F,random
 NAME='taal-160-order'
 DIR=w.DIR.parent/'160_order'
@@ -53,7 +54,9 @@ def fit(model,c,d,p,commit,small=False,resume=None):
         ls=F.cross_entropy(logits.flatten(0,1),y.flatten(),reduction='none').view_as(y)
         loss=ls.mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         par=mem[0].copy_path.where.weight
         before=par.detach().clone()
         opt.step()

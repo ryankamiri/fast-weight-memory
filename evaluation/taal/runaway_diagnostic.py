@@ -8,16 +8,17 @@ import math
 from pathlib import Path
 from unittest.mock import patch
 
+from jaxtyping import Bool, Float
 import torch
 
 from evaluation.taal.numerical_diagnostic import cpu_payload
 
 
-def norm64(value):
+def norm64(value: Float[torch.Tensor, "*axes"]) -> Float[torch.Tensor, ""]:
     return value.detach().double().norm()
 
 
-def weights_norm(weights):
+def weights_norm(weights: dict[str, Float[torch.Tensor, "*param"]]) -> Float[torch.Tensor, ""]:
     return torch.stack([norm64(value).square() for value in weights.values()]).sum().sqrt()
 
 
@@ -94,7 +95,13 @@ class RunawayRecorder:
         }
 
     def _gradient(self, layer, original):
-        def gradient(weights, keys, values, strength, **kwargs):
+        def gradient(
+            weights: dict[str, Float[torch.Tensor, "B *param"]],
+            keys: Float[torch.Tensor, "B C D"],
+            values: Float[torch.Tensor, "B C D"],
+            strength: Float[torch.Tensor, "B C"],
+            **kwargs,
+        ):
             result = original(weights, keys, values, strength, **kwargs)
             current = self.current[layer]
             current["gradient"] = result.chunk_gradients
@@ -109,29 +116,43 @@ class RunawayRecorder:
         return prediction
 
     def _control(self, layer, name):
-        def control(module, args, output):
+        def control(module, args, output: Float[torch.Tensor, "B 1"]):
             self.current[layer][name] = output.detach().sigmoid().float().reshape(())
         return control
 
     def _correction(self, layer):
-        def correction(module, args, output):
+        def correction(module, args, output: Float[torch.Tensor, "B S D_model"]):
             self.corrections[layer] = output.detach()
         return correction
 
     def _process(self, layer, memory, original):
-        def process(state, queries, keys, values, inputs, mask, output_dtype, controls=None):
+        def process(
+            state,
+            queries: Float[torch.Tensor, "B C D"],
+            keys: Float[torch.Tensor, "B C D"],
+            values: Float[torch.Tensor, "B C D"],
+            inputs: Float[torch.Tensor, "B C D"],
+            mask: Bool[torch.Tensor, "B C"],
+            output_dtype,
+            controls=None,
+        ):
             B, C, D = keys.shape
             if B != 1 or C != 1 or state.pending_count:
                 raise ValueError("Runaway diagnostic requires B=1, C=1 and no pending writes")
 
             self.current[layer] = {}
             step = (state, queries, keys, values, inputs, mask, output_dtype)
+            read: Float[torch.Tensor, "B C D"]
             read, next_state = original(*step)
             observed = self.current.pop(layer)
             # This extra read probes the just-written key; it is never fed to the model.
-            after_prediction = memory.memory_mlp(keys.float(), weights=next_state.weights, return_intermediates=True).predicted_values
-            before_mse = (observed["prediction"].double() - values.double()).square().mean()
-            after_mse = (after_prediction.double() - values.double()).square().mean()
+            after_prediction: Float[torch.Tensor, "B C D"] = memory.memory_mlp(
+                keys.float(), weights=next_state.weights, return_intermediates=True
+            ).predicted_values
+            before_mse: Float[torch.Tensor, ""] = (
+                (observed["prediction"].double() - values.double()).square().mean()
+            )
+            after_mse: Float[torch.Tensor, ""] = (after_prediction.double() - values.double()).square().mean()
             delta = {name: next_state.weights[name].double() - weight.double() for name, weight in state.weights.items()}
             metrics = {
                 "weight_before": weights_norm(state.weights), "weight_after": weights_norm(next_state.weights),
@@ -188,10 +209,12 @@ class RunawayRecorder:
         def finish(adapter, args, output):
             captures = self.pending[layer]
             block = self.monitor.blocks[layer]
-            correction = self.corrections.get(layer)
+            correction: Float[torch.Tensor, "1 S D_model"] = self.corrections.get(layer)
             if correction is not None:
                 scale = block.kwargs.get("memory_read_scale", 1.0)
-                injection = scale * torch.tanh(adapter.residual_gate) * correction
+                injection: Float[torch.Tensor, "1 S D_model"] = (
+                    scale * torch.tanh(adapter.residual_gate) * correction
+                )
                 for capture in captures:
                     position = capture.identity["position"]
                     if position is not None:

@@ -1,12 +1,13 @@
 """Same review worker, plus the tokenizer file that the placeholder ban needs."""
 from scripts import modal_review1217 as rv
+from jaxtyping import Bool
 from scripts.modal_review1217 import modal,m,torch,json,time,Path,digest,s
 NAME='review-1217b'
 app=modal.App(NAME,include_source=False)
 image=rv.image.add_local_file(rv.T.parent/'146_qwen3/tokenizer.json','/reviewtok.json')
 def mask(model):
     from tokenizers import Tokenizer
-    tok=Tokenizer.from_file('/reviewtok.json'); v=model.config.vocab_size; bad=torch.zeros(v,dtype=torch.bool)
+    tok=Tokenizer.from_file('/reviewtok.json'); v=model.config.vocab_size; bad: Bool[torch.Tensor, "v"] = torch.zeros(v,dtype=torch.bool)
     for i in range(min(v,tok.get_vocab_size())):
         w=tok.decode([i],skip_special_tokens=False).lower()
         if 'blank' in w or '_' in w or '[' in w or '…' in w or '...' in w:bad[i]=True

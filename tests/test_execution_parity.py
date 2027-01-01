@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -46,7 +47,7 @@ class ExecutionParityTests(unittest.TestCase):
         for precision in PRECISIONS:
             with self.subTest(precision=precision):
                 reference = execute_path(self.model, self.row, "full_eval", precision)
-                labels = torch.tensor([10, 11, 39])
+                labels: Int[torch.Tensor, "3"] = torch.tensor([10, 11, 39])
                 self.assertEqual(len(reference.features), 42)
                 self.assertTrue(all(value.shape[0] == 12 for value in reference.features.values()))
                 full_cache = None

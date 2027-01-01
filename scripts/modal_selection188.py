@@ -1,5 +1,6 @@
 """Study 188. One fixed training stream, three objectives, disjoint intervention panels."""
 from scripts import modal_micro187 as w
+from jaxtyping import Float
 from scripts.modal_micro187 import a,s,h,m,e,cap,torch,random,json,time,digest,Path,modal,F
 NAME='taal-188-selection'
 ROOT=a.ROOT.parent/NAME
@@ -35,7 +36,9 @@ def margin_step(model,mem,opt,r,batch,i):
     penalty=.25*F.softplus(1-gap).mean()
     total=obj+val+penalty
     total.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     watch=mem[0].decode182.weight
     before=watch.detach().clone()
     opt.step()

@@ -24,7 +24,7 @@ class TaalLayer(nn.Module):
             memory_dim,
             bias=False,
         )
-        self.persistent_tokens = nn.Parameter(
+        self.persistent_tokens: Float[torch.Tensor, "N_persistent D_memory"] = nn.Parameter(
             torch.empty(config.num_persistent_tokens, memory_dim)
         )
         nn.init.normal_(
@@ -39,7 +39,7 @@ class TaalLayer(nn.Module):
             bias=False,
         )
         # The adapter initially preserves the host model exactly.
-        self.residual_gate = nn.Parameter(torch.zeros(()))
+        self.residual_gate: Float[torch.Tensor, ""] = nn.Parameter(torch.zeros(()))
         self.trace_observer = None
         self.timing_observer = None
         # Runtime evaluation control, not a learned parameter or checkpoint setting.
@@ -132,9 +132,9 @@ class TaalLayer(nn.Module):
         if timer is not None:
             timer("adapter_projection_out", perf_counter() - tic)
         tic = perf_counter() if timer is not None else 0.0
-        gate = torch.tanh(self.residual_gate)
+        gate: Float[torch.Tensor, ""] = torch.tanh(self.residual_gate)
         effective_read_scale = memory_read_scale if self.reads_enabled else 0.0
-        injection = effective_read_scale * gate * correction
+        injection: Float[torch.Tensor, "B S D_model"] = effective_read_scale * gate * correction
         output: Float[torch.Tensor, "B S D_model"] = hidden_states + injection
         if timer is not None:
             timer("residual_gate_and_injection", perf_counter() - tic)

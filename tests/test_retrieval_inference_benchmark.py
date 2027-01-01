@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
+from jaxtyping import Float
 import torch
 from test_ruler_gradient_distance import fixture
 
@@ -22,7 +23,7 @@ from scripts.ruler_word_curriculum_data import DESIGN as CURRICULUM_DESIGN
 class InferenceBenchmarkTests(unittest.TestCase):
     def test_unique_storage_and_fresh_state(self):
         torch.set_num_threads(1)
-        tensor = torch.zeros(16)
+        tensor: Float[torch.Tensor, "16"] = torch.zeros(16)
         storage = tensor_storage(
             {"tensor": tensor, "view": tensor[:4], "alias": tensor}
         )

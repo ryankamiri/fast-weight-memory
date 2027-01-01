@@ -1,5 +1,6 @@
 """Frozen retrieval panels for shared Qwen memory. No training or cloud calls."""
 
+from jaxtyping import Float, Int
 import argparse
 import hashlib
 import json
@@ -267,16 +268,18 @@ def predict(model, mem, rows, batch_size=4):
         for bucket in buckets.values():
             for i in range(0, len(bucket), batch_size):
                 group = bucket[i : i + batch_size]
-                ids = torch.tensor(
+                ids: Int[torch.Tensor, "B S"] = torch.tensor(
                     [r["prompt_input_ids"] for r in group],
                     device=next(model.parameters()).device,
                 )
                 answers = [[] for r in group]
                 for _ in range(1 if "history" in group[0] else 16):
-                    logits = model.lm_head(hidden(model, mem, ids, 128)[:, -1]).float()
+                    logits: Float[torch.Tensor, "B vocab_size"] = model.lm_head(
+                        hidden(model, mem, ids, 128)[:, -1]
+                    ).float()
                     if not torch.isfinite(logits).all():
                         raise ValueError("Nonfinite logits")
-                    next_ids = logits.argmax(-1)
+                    next_ids: Int[torch.Tensor, "B"] = logits.argmax(-1)
                     for a, t in zip(answers, next_ids.tolist()):
                         if not a or a[-1] not in stops:
                             a.append(t)

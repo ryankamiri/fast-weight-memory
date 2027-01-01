@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
@@ -29,8 +30,10 @@ class LossBenchmarkTests(unittest.TestCase):
         torch.set_num_threads(1)
         torch.manual_seed(19)
         self.head = torch.nn.Linear(5, 13, bias=False)
-        self.hidden = torch.randn(10, 5)
-        self.labels = torch.tensor([[-100, -100, 4, 5, 12, 3], [-100, 8, 12, -100, 6, 12]])
+        self.hidden: Float[torch.Tensor, "10 5"] = torch.randn(10, 5)
+        self.labels: Int[torch.Tensor, "2 6"] = torch.tensor(
+            [[-100, -100, 4, 5, 12, 3], [-100, 8, 12, -100, 6, 12]]
+        )
 
     def test_all_paths_match_weighted_token_oracle_and_gradients(self):
         for trainable in (False, True):
@@ -52,9 +55,9 @@ class LossBenchmarkTests(unittest.TestCase):
                                 torch.testing.assert_close(values["head_gradient"], reference_grad[1])
 
     def test_masked_eos_has_exact_zero_gradient_and_original_denominator(self):
-        labels = torch.tensor([[-100, -100, 4, 12]])
+        labels: Int[torch.Tensor, "1 4"] = torch.tensor([[-100, -100, 4, 12]])
         hidden = self.hidden[:3].clone().requires_grad_(True)
-        answer_ce = F.cross_entropy(self.head(hidden[1:2]), torch.tensor([4]))
+        answer_ce: Float[torch.Tensor, ""] = F.cross_entropy(self.head(hidden[1:2]), torch.tensor([4]))
         for path in ("single_fused", "supervised_fused"):
             result = replay_loss(path, self.head, hidden, labels, 12, 0.0)
             torch.testing.assert_close(result, answer_ce / 2)
@@ -96,7 +99,7 @@ class LossBenchmarkTests(unittest.TestCase):
     def test_candidate_loss_handles_dense_supervision_and_rejects_empty_supervision(self):
         labels = self.labels.masked_fill(self.labels == -100, 3)
         hidden = self.hidden.clone().requires_grad_(True)
-        expected = F.cross_entropy(self.head(hidden), labels[:, 1:].reshape(-1))
+        expected: Float[torch.Tensor, ""] = F.cross_entropy(self.head(hidden), labels[:, 1:].reshape(-1))
         torch.testing.assert_close(supervised_row_loss(self.head, hidden, labels), expected)
         with self.assertRaisesRegex(ValueError, "supervised target"):
             supervised_row_loss(self.head, hidden, self.labels * 0 - 100)
@@ -107,8 +110,8 @@ class LossBenchmarkTests(unittest.TestCase):
         head = torch.nn.Linear(2, 2, bias=False)
         with torch.no_grad():
             head.weight.copy_(torch.tensor([[10.0, 0.0], [0.0, 0.0]]))
-        hidden = torch.tensor([[1.0, 0.0], [100000.0, 0.0]], requires_grad=True)
-        labels = torch.tensor([[-100, 0, 1]])
+        hidden: Float[torch.Tensor, "2 2"] = torch.tensor([[1.0, 0.0], [100000.0, 0.0]], requires_grad=True)
+        labels: Int[torch.Tensor, "1 3"] = torch.tensor([[-100, 0, 1]])
         expected = replay_loss("dense_supervised", head, hidden, labels, 1, 0.0)
         current = replay_loss("current_subtractive", head, hidden, labels, 1, 0.0)
         self.assertGreater(float(expected.detach()), 1e-5)

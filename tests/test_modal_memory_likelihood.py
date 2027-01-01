@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from jaxtyping import Float
 import torch
 
 import scripts.modal_memory_likelihood as diagnostic
@@ -33,7 +34,7 @@ def test_alternate_targets_preserve_identical_context_and_original_row():
 
 
 def test_content_excludes_standalone_space_and_eos():
-    logits = torch.zeros(3,5)
+    logits: Float[torch.Tensor, "3 5"] = torch.zeros(3,5)
     logits[0,0] = logits[1,2] = logits[2,4] = 2
     result = diagnostic.score_logits(logits, torch.tensor([0,1,4]), Tokenizer())
     assert result['content_token_indices'] == [1]
@@ -45,7 +46,7 @@ def test_fixed_twenty_pass_design_and_deadline(tmp_path, monkeypatch):
     calls=[]
     def execute(model,row,path,precision,read_scale,record):
         calls.append((row['example_id'],path,read_scale,row['answer']))
-        logits=torch.zeros(3,5)
+        logits: Float[torch.Tensor, "3 5"] = torch.zeros(3,5)
         gold_id = 1 if diagnostic.IDS.index(row['example_id']) % 2 == 0 else 2
         logits[:,gold_id]=2*read_scale
         return SimpleNamespace(logits=logits)

@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import torch
-from jaxtyping import TypeCheckError
+from jaxtyping import Bool, Float, Int, TypeCheckError
 
 from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
@@ -20,11 +20,11 @@ class GenerationTests(unittest.TestCase):
             attention_dropout=0.0, eos_token_id=39,
         )
         self.model = TTCDQwen3ForCausalLM(config).eval()
-        self.ids = torch.randint(0, 30, (1, 9))
+        self.ids: Int[torch.Tensor, "1 9"] = torch.randint(0, 30, (1, 9))
 
     @torch.inference_mode()
     def test_greedy_matches_manual_loop_and_returns_complete_state(self):
-        flags = torch.arange(9) < 2
+        flags: Bool[torch.Tensor, "9"] = torch.arange(9) < 2
         result = self.model.generate(
             self.ids, max_new_tokens=5, do_sample=False, eos_token_id=[],
             execution_block_size=2, persistent_mask=flags,
@@ -71,7 +71,7 @@ class GenerationTests(unittest.TestCase):
         torch.testing.assert_close(*outputs)
 
     def test_sampling_filters_and_greedy(self):
-        logits = torch.tensor([[0., 1., 2., 3.]])
+        logits: Float[torch.Tensor, "1 4"] = torch.tensor([[0., 1., 2., 3.]])
         for top_k, top_p in ((1, 1.0), (0, 0.01), (99, 0.01)):
             token = sample_token(logits, True, 0.7, top_k, top_p, torch.Generator().manual_seed(1))
             self.assertEqual(token.item(), 3)

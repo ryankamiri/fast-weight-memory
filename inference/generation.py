@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
 
 import torch
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Float32, Int
 
 from architectures.shared.qwen.state import QwenSessionState
 
@@ -33,14 +33,18 @@ def sample_token(
     if not do_sample:
         return logits.argmax(dim=-1, keepdim=True)
 
-    scores = logits.float() / temperature
+    scores: Float32[torch.Tensor, "1 vocab_size"] = logits.float() / temperature
     if top_k > 0:
-        cutoff = scores.topk(min(top_k, scores.shape[-1]), dim=-1).values[:, -1:]
+        cutoff: Float32[torch.Tensor, "1 1"] = scores.topk(min(top_k, scores.shape[-1]), dim=-1).values[
+            :, -1:
+        ]
         scores = scores.masked_fill(scores < cutoff, -torch.inf)
     if top_p < 1.0:
+        sorted_scores: Float32[torch.Tensor, "1 vocab_size"]
+        indices: Int[torch.Tensor, "1 vocab_size"]
         sorted_scores, indices = scores.sort(dim=-1, descending=True)
-        cumulative = sorted_scores.softmax(dim=-1).cumsum(dim=-1)
-        remove = cumulative > top_p
+        cumulative: Float32[torch.Tensor, "1 vocab_size"] = sorted_scores.softmax(dim=-1).cumsum(dim=-1)
+        remove: Bool[torch.Tensor, "1 vocab_size"] = cumulative > top_p
         # Keep the first token that crosses the threshold, and at least one.
         remove[:, 1:] = remove[:, :-1].clone()
         remove[:, 0] = False

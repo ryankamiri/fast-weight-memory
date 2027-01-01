@@ -1,4 +1,5 @@
 import json
+from jaxtyping import Int
 import torch
 import yaml
 from evaluation.storage import file_sha256
@@ -25,7 +26,7 @@ def test_final_lora_recipe_update_and_reload(tmp_path):
     params=configure_trainable_parameters(model,'taal_lora')
     verify_parent_tensors(model,parent)
     assert lora_magnitude(model)==0
-    ids=torch.tensor([[1,2,3,4,5],[1,2,3,5,6]])
+    ids: Int[torch.Tensor, "2 5"] = torch.tensor([[1,2,3,4,5],[1,2,3,5,6]])
     baseline=TaalQwen3ForCausalLM.from_pretrained(parent,dtype=torch.float32).eval()
     model.eval()
     with torch.no_grad():

@@ -6,6 +6,7 @@ from dataclasses import asdict
 import random
 
 import numpy as np
+from jaxtyping import UInt8
 import torch
 
 from evaluation.storage import file_sha256
@@ -50,7 +51,7 @@ class UpdateBoundary:
         data = copy.deepcopy(self.loader.dataset.state_dict())
         counters = asdict(self.progress)
         rng = rng_state()
-        loader_rng = self.loader.generator.get_state()
+        loader_rng: UInt8[torch.Tensor, "N_rng"] = self.loader.generator.get_state()
         self.data, self.counters, self.rng, self.loader_rng = data, counters, rng, loader_rng
 
     def rewind(self):

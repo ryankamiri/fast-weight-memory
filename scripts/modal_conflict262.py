@@ -1,6 +1,7 @@
 """Frozen RULER CoNAM. Follow two independent queries on the same stored state."""
 import hashlib
 from scripts import modal_first259 as base
+from jaxtyping import Float, Int
 from scripts.modal_first259 import a, s, m, torch, json, time, digest, Path, modal, origin, prev
 
 NAME = 'conam-262-frozen-conflicting-length'
@@ -26,15 +27,21 @@ def measure(net, banks, row, cap):
     y = row['y']
     p = row['p']
     assert y[-1]==net.eos and 0<p<len(y)
+    direct: Float[torch.Tensor, "S_logits vocab_size"]
+    lm: Float[torch.Tensor, "S_logits vocab_size"]
+    content: Float[torch.Tensor, "S_logits"]
+    bias: Float[torch.Tensor, "S_logits"]
     direct,lm,content,bias=net.components(banks,row['q'],y[:-1])
-    scores=direct+lm
+    scores: Float[torch.Tensor, "S_logits vocab_size"] = direct+lm
     scores[0]=direct[0]
     scores=base.mask(scores,net.eos)
-    margins=16*(content+bias)
+    margins: Float[torch.Tensor, "S_logits"] = 16*(content+bias)
     assert torch.isfinite(scores).all() and torch.isfinite(margins).all()
-    raw=scores.argmax(-1)
-    forced=torch.where(margins>0,net.eos,raw)
+    raw: Int[torch.Tensor, "S_logits"] = scores.argmax(-1)
+    forced: Int[torch.Tensor, "S_logits"] = torch.where(margins>0,net.eos,raw)
     # Supply exactly the common prefix. Never reveal the extra token for this measurement.
+    v: Float[torch.Tensor, "S_prefix+1"]
+    b: Float[torch.Tensor, "S_prefix+1"]
     _,_,v,b=net.components(banks,row['q'],y[:p])
     boundary=float(16*(v[-1]+b[-1]))
     assert torch.isfinite(v+b).all()

@@ -11,6 +11,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
+from jaxtyping import UInt8
 import torch
 
 from evaluation.storage import atomic_json
@@ -133,7 +134,7 @@ class CloudTrainingTests(unittest.TestCase):
             reference, loader, optimizer, scheduler = tiny_training(config)
             expected = train(reference, loader, [], optimizer, scheduler, config,
                              torch.device("cpu"), lambda _: None, lambda: False)
-            expected_rng = torch.get_rng_state()
+            expected_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
             reset_rng()
             model, partial_loader, partial_optimizer, partial_scheduler = tiny_training(config)
             state = TrainingState(partial_optimizer, partial_scheduler, partial_loader)
@@ -179,7 +180,7 @@ class CloudTrainingTests(unittest.TestCase):
             reference, loader, optimizer, scheduler = tiny_training(config)
             expected = train(reference, loader, [], optimizer, scheduler, config,
                              torch.device("cpu"), lambda _: None, lambda: False, evaluate=evaluate)
-            expected_rng = torch.get_rng_state()
+            expected_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
             reset_rng()
             source = None
             for epoch in range(1, 4):

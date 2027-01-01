@@ -1,6 +1,7 @@
 """MoNe architecture transfer to the fixed exposure Qwen3 pilot."""
 from pathlib import Path
 import time,math
+from jaxtyping import Float, Int
 import torch,modal
 from torch.nn import functional as F
 from scripts import modal_kv124 as kv
@@ -17,31 +18,35 @@ def optim(mem):
             for lora,lr in [(False,.001),(True,.00005)]]
     return torch.optim.AdamW(groups,betas=(.9,.95),weight_decay=.1)
 
-def forward(model,mem,x,cut=216):
+def forward(model, mem, x: Int[torch.Tensor, "B S"], cut=216) -> Float[torch.Tensor, "B vocab_size"]:
     with torch.autocast(x.device.type,dtype=torch.bfloat16,enabled=x.is_cuda):
         state=m.encode(model,mem,x[:,:cut])
         return m.answer(model,mem,x[:,cut:],state)
 
-def update(model,mem,opt,x,y,i,cut=216):
+def update(model, mem, opt, x: Int[torch.Tensor, "B S"], y: Int[torch.Tensor, "B"], i, cut=216):
     opt.zero_grad(set_to_none=True)
     for g in opt.param_groups:
         peak=g['peak']
         g['lr']=peak*i/200 if i<=200 else 1e-5+(peak-1e-5)*.5*(1+math.cos(math.pi*(i-200)/1000))
-    before=mem[-1].initial.detach().clone()
-    loss=F.cross_entropy(forward(model,mem,x,cut),y)
+    before: Float[torch.Tensor, "3 H d_m d_m"] = mem[-1].initial.detach().clone()
+    loss: Float[torch.Tensor, ""] = F.cross_entropy(forward(model,mem,x,cut),y)
     loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
-    delta=(before-mem[-1].initial).detach().abs().max()
+    delta: Float[torch.Tensor, ""] = (before-mem[-1].initial).detach().abs().max()
     assert torch.isfinite(loss) and torch.isfinite(delta) and delta>0
     return dict(nll=loss.item(),grad=norm.item(),change=delta.item(),lr=[g['lr'] for g in opt.param_groups])
 
 @torch.no_grad()
-def pairs(model,mem,batch,cut=216):
+def pairs(model, mem, batch: tuple[Int[torch.Tensor, "B S"], Int[torch.Tensor, "B"]], cut=216):
+    x: Int[torch.Tensor, "B S"]
+    y: Int[torch.Tensor, "B"]
     x,y=batch
-    z=torch.cat([forward(model,mem,b,cut) for b in x.split(8)])
+    z: Float[torch.Tensor, "B vocab_size"] = torch.cat([forward(model,mem,b,cut) for b in x.split(8)])
     assert torch.isfinite(z).all()
-    pred=z.argmax(-1)
+    pred: Int[torch.Tensor, "B"] = z.argmax(-1)
     return dict(pred=pred.tolist(),target=y.tolist(),nll=F.cross_entropy(z,y).item(),
                 both=(pred==y).view(-1,2).all(1).sum().item())
 
@@ -51,14 +56,14 @@ def generate(model,mem,rows,tok):
     result=[]
     for x,y in rows:
         cut=max(i for i in range(len(x)) if x[i:i+len(prefix)]==prefix)
-        ids=torch.tensor([x],device=next(model.parameters()).device)
+        ids: Int[torch.Tensor, "B S"] = torch.tensor([x],device=next(model.parameters()).device)
         state=m.encode(model,mem,ids[:,:cut])
-        query=ids[:,cut:]
+        query: Int[torch.Tensor, "B S_query"] = ids[:,cut:]
         gen=[]
         for _ in range(12):
-            z=m.answer(model,mem,query,state)
+            z: Float[torch.Tensor, "B vocab_size"] = m.answer(model,mem,query,state)
             assert torch.isfinite(z).all()
-            nxt=z.argmax(-1,keepdim=True)
+            nxt: Int[torch.Tensor, "B 1"] = z.argmax(-1,keepdim=True)
             gen.append(nxt.item())
             text=tok.decode(gen)
             pred=answer(text,True)

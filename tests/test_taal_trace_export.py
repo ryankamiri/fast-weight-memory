@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -46,7 +47,7 @@ class TaalTraceExportTests(unittest.TestCase):
         with torch.no_grad():
             for layer in model.model.layers:
                 layer.taal.residual_gate.fill_(0.7)
-        ids = torch.tensor([[1, 2, 3, 4, 5]])
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
         baseline = model.prefill(ids, execution_block_size=3, memory_read_scale=1.0)
 
         recorder = TaalTraceRecorder(model, layers=[0, 1], token_count=5)
@@ -77,7 +78,7 @@ class TaalTraceExportTests(unittest.TestCase):
     def test_masked_write_is_zero_but_state_can_still_move(self):
         torch.manual_seed(92)
         model = self.model()
-        ids = torch.tensor([[1, 2, 3]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[1, 2, 3]])
         recorder = TaalTraceRecorder(model, layers=[0], token_count=3)
         with recorder:
             model.prefill(
@@ -97,7 +98,7 @@ class TaalTraceExportTests(unittest.TestCase):
     def test_chunked_trace_preserves_outputs_and_marks_boundary(self):
         torch.manual_seed(94)
         model = self.model(memory_chunk_size=4)
-        ids = torch.tensor([[1, 2, 3, 4, 5]])
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
         baseline = model.prefill(ids, execution_block_size=3)
 
         recorder = TaalTraceRecorder(model, layers=[0], token_count=5)
@@ -130,9 +131,9 @@ class TaalTraceExportTests(unittest.TestCase):
         torch.manual_seed(95)
         memory = self.model(memory_chunk_size=4).model.layers[0].taal.neural_memory
         weights = memory.initial_state(1).weights
-        keys = torch.randn(1, 4, memory.config.dim)
-        values = torch.randn_like(keys)
-        strength = torch.rand(1, 4)
+        keys: Float[torch.Tensor, "1 4 D"] = torch.randn(1, 4, memory.config.dim)
+        values: Float[torch.Tensor, "1 4 D"] = torch.randn_like(keys)
+        strength: Float[torch.Tensor, "1 4"] = torch.rand(1, 4)
         untraced = memory._chunk_gradient(weights, keys, values, strength)
         result = memory._chunk_gradient(
             weights, keys, values, strength, trace_tokens=True

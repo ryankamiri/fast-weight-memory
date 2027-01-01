@@ -1,4 +1,5 @@
 """Matched Qwen3 specialist starts, training and held-out development."""
+from jaxtyping import Float
 import json,time,modal,torch,random
 from pathlib import Path
 from scripts import modal_timescale152 as g
@@ -51,9 +52,11 @@ def update(model,mem,opt,recipe,c,r):
     q,y=tensor(model,[r['q']]),tensor(model,[r['y']])
     z=s.read(model,mem,recipe,st,q,y[:,:-1],y.size(1))
     losses=F.cross_entropy(z.flatten(0,1),y.flatten(),reduction='none')
-    loss=losses.mean()
+    loss: Float[torch.Tensor, ""] = losses.mean()
     loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     p=mem[0].copy_path.where.weight
     old=p.detach().clone()
     opt.step()

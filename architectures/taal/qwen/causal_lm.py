@@ -107,7 +107,7 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
         # Reject an oversized persistent prefix before any block mutates state.
         if persistent_mask is not None:
             cache = None if state is None else state.past_key_values
-            retained = None if cache is None else cache.persistent_positions
+            retained: Int[torch.Tensor, "P"] | None = None if cache is None else cache.persistent_positions
             if retained is None:
                 retained_count = 0
             else:
@@ -126,10 +126,10 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
         for start in range(0, S_prompt, execution_block_size):
             end = min(start + execution_block_size, S_prompt)
             input_block: Int[torch.Tensor, "B S_block"] = input_ids[:, start:end]
-            block_write_mask = (
+            block_write_mask: Bool[torch.Tensor, "B S_block"] | None = (
                 None if write_mask is None else write_mask[:, start:end]
             )
-            block_persistent_mask = (
+            block_persistent_mask: Bool[torch.Tensor, "S_block"] | None = (
                 None if persistent_mask is None else persistent_mask[start:end]
             )
             output = self.model(
@@ -251,6 +251,8 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             memory_read_scale=memory_read_scale,
             prepend_memory_tokens=prepend_memory_tokens,
         )
+        loss: Float[torch.Tensor, ""] | None
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None
         loss, logits = self._causal_head(
             output.last_hidden_state,
             labels,
@@ -258,8 +260,8 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             partial(retrieval_loss, eos_token_id=self.config.eos_token_id,
                     eos_weight=eos_loss_weight, loss_reduction=loss_reduction),
         )
-        answer_eos_loss = None
-        prompt_loss = None
+        answer_eos_loss: Float[torch.Tensor, ""] | None = None
+        prompt_loss: Float[torch.Tensor, ""] | None = None
         if prompt_loss_weight:
             # Retrieval labels supervise answer + EOS and mask the prompt.
             # Keep two regional means so hundreds of prompt tokens cannot
@@ -318,6 +320,10 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             memory_read_scale=memory_read_scale,
             prepend_memory_tokens=prepend_memory_tokens,
         )
+        loss: Float[torch.Tensor, ""]
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None
+        all_token_loss: Float[torch.Tensor, ""] | None
+        delayed_answer_loss: Float[torch.Tensor, ""]
         loss, logits, all_token_loss, delayed_answer_loss = self._bridge_head(
             output.last_hidden_state,
             delayed_labels,

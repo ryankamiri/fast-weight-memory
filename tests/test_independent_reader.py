@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+from jaxtyping import Float, Int
 import torch
 from evaluation.taal.independent_reader import validate_design,state_gram,fit_reader,prediction_metrics,capture_features
 from tests.test_chunk_binding_probe import tiny
@@ -11,10 +12,10 @@ DATA=Path('experiment_results/taal/79_independent_reader_2026-12-11/dataset/cont
 def test_counterbalanced_oracle_and_controls():
     contexts=json.loads(DATA.read_text())
     validate_design(contexts)
-    labels=torch.tensor([c['labels'] for c in contexts])
+    labels: Int[torch.Tensor, "N 2"] = torch.tensor([c['labels'] for c in contexts])
     train=[i for i,c in enumerate(contexts) if c['split']=='train']
     test=[i for i,c in enumerate(contexts) if c['split']=='test']
-    x=torch.nn.functional.one_hot(labels,8).double().flatten(1).unsqueeze(1)
+    x: Float[torch.Tensor, "N 1 16"] = torch.nn.functional.one_hot(labels,8).double().flatten(1).unsqueeze(1)
     gram,_=state_gram(x,train)
     result=fit_reader(gram,labels,contexts)
     assert result['splits']['test']['correct']==64
@@ -49,7 +50,7 @@ def test_capture_parity_no_query_leak():
     for row in altered:row['questions']=[{'prompt_input_ids':[39]}]
     y=capture_features(model,altered)
     for stage in x:torch.testing.assert_close(x[stage],y[stage],atol=0,rtol=0)
-    ids=torch.tensor([row['prefix_ids'] for row in c])
+    ids: Int[torch.Tensor, "B S"] = torch.tensor([row['prefix_ids'] for row in c])
     with torch.inference_mode():out=model.prefill(ids)
     direct=torch.stack([torch.cat([v.flatten(1) for k,v in sorted(s.weights.items())],1) for l,s in sorted(out.state.memory_states.items())],1)
     torch.testing.assert_close(x['late'],direct,atol=0,rtol=0)

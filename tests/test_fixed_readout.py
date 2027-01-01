@@ -1,5 +1,6 @@
 import copy
 from types import MethodType
+from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from tests.test_chunk_binding_probe import tiny
@@ -27,7 +28,9 @@ def test_fixed_reads_match_native_read_equations():
             return memory.memory_mlp(queries.float(),weights=state.weights).predicted_values.to(output_dtype),state
         memory._process_chunk=MethodType(no_updates,memory)
     state=pack_states([bank[0],bank[0]],'cpu')
-    ids=torch.tensor([q['prompt_input_ids'][24:] for q in c[0]['questions']])
+    ids: Int[torch.Tensor, "B S_query"] = torch.tensor(
+        [q["prompt_input_ids"][24:] for q in c[0]["questions"]]
+    )
     expected=model(ids,state=state,use_cache=True,prepend_memory_tokens=False,logits_to_keep=1).logits[:,-1]
     torch.testing.assert_close(actual,expected,atol=1e-6,rtol=1e-6)
     for block,original in zip(model.model.layers,originals):block.taal.neural_memory._process_chunk=original
@@ -40,7 +43,8 @@ def test_training_changes_only_reader_and_bank_is_immutable():
     losses=[]
     for step in range(4):
         optimizer.zero_grad();logits=query_logits(model,bank,c,[(0,0),(0,1),(1,0),(1,1)])
-        loss=F.cross_entropy(logits,torch.tensor([20,21,21,20]));loss.backward()
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(logits, torch.tensor([20, 21, 21, 20]))
+        loss.backward()
         assert all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None)
         optimizer.step();losses.append(float(loss.detach()))
     assert losses[-1]<losses[0]

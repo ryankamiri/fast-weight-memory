@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from transformers import AutoTokenizer
@@ -33,10 +34,12 @@ def export_documents(model, tokenizer, rows, checkpoint, directory, scales=(1.0,
         for scale in scales:
             condition = 'correct_full' if scale == 1 else 'reads_disabled'
             recorder = TaalTraceRecorder(model, layers, len(ids))
-            input_ids = torch.tensor([ids], device=model.device)
+            input_ids: Int[torch.Tensor, "1 S"] = torch.tensor([ids], device=model.device)
             with precision_context(model.device), recorder:
                 output = model(input_ids, use_cache=True, memory_read_scale=scale)
-            loss_tensor = F.cross_entropy(output.logits[0, :-1].float(), input_ids[0, 1:])
+            loss_tensor: Float[torch.Tensor, ""] = F.cross_entropy(
+                output.logits[0, :-1].float(), input_ids[0, 1:]
+            )
             if not torch.isfinite(output.logits).all() or not torch.isfinite(loss_tensor):
                 raise ValueError(f'Nonfinite document {row["source_record_index"]}/{condition}')
             loss = loss_tensor.item()

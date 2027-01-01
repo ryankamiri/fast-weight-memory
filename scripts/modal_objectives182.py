@@ -1,5 +1,6 @@
 """Study 182. All passage information flows through fast weights."""
 from scripts import modal_capacity181 as cap
+from jaxtyping import Float
 from scripts.modal_capacity181 import e,a,torch,s,h,m,modal,F,Path,json,digest,time,patch
 NAME='taal-182-selection-order'
 ROOT=a.ROOT.parent/NAME
@@ -107,7 +108,9 @@ def train_step(model,mem,opt,r,rows,i):
         if 'immediate' in terms:obj=obj+.25*loss.mean()
         if 'persist' in terms:obj=obj+.25*F.relu(nll-loss.detach()).mean()
     obj.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     watch=mem[0].head167[-1].weight
     old=watch.detach().clone()
     opt.step()

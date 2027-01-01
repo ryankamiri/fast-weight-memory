@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Int
 import torch
 import yaml
 
@@ -52,7 +53,7 @@ class ReadAcquisitionTests(unittest.TestCase):
         own = model.prefill(torch.tensor([[1, 2, 3, 4, 5, 6]]), execution_block_size=3).state
         donor = model.prefill(torch.tensor([[1, 9, 3, 4, 5, 6]]), execution_block_size=3).state
         states = {"own": own.memory_states, "donor": donor.memory_states}
-        query = torch.tensor([[7, 8, 9]])
+        query: Int[torch.Tensor, "1 3"] = torch.tensor([[7, 8, 9]])
         references, outputs = {}, {}
         for name, memory in states.items():
             reference = QueryWriteReplay(model, 3)

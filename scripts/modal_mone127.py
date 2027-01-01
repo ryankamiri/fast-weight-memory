@@ -1,6 +1,7 @@
 """MoNe pilot 127: LR fork, simultaneous pair exposure and two-segment binding."""
 from pathlib import Path
 import time,random
+from jaxtyping import Float
 import torch,modal
 from torch.nn import functional as F
 from scripts import modal_mone126 as prev
@@ -104,7 +105,9 @@ def update(model,mem,opt,x,y,i,low,cut,segment=512,micro=4):
         l.backward()
         loss+=l.detach()
     decay=torch.stack([layer.decay.weight.grad.norm() for layer in mem]).norm()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     delta=(before-mem[-1].initial).detach().abs().max()
     assert torch.isfinite(loss) and torch.isfinite(delta) and delta>0

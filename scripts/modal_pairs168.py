@@ -1,5 +1,6 @@
 """Neural-only recombination, fork the single-digit state and optimizer."""
 from scripts import modal_neural168 as orig
+from jaxtyping import Float
 from scripts.modal_neural168 import a,m,u,h,s,write,assess,torch,F,modal,random,Path,time,json,digest,DIR
 NAME='taal-168-neural-pairs'
 ROOT=orig.ROOT.parent/NAME
@@ -52,9 +53,11 @@ def fit(model,c,p,tok,commit,parent,small=False):
             with torch.no_grad():
                 solo=a.logits(model,mem,ct,c,write(model,mem,x[:1],128),q[:1],y[:1,:-1],3)
                 torch.testing.assert_close(solo,z[:1],atol=1e-4,rtol=1e-4)
-        loss=F.cross_entropy(z.flatten(0,1),y.flatten())
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z.flatten(0,1),y.flatten())
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         start=mem[-1].initial.detach().clone()
         opt.step()
         logs.append(dict(step=len(logs)+1,gold=batch,length=n,pos=p0,loss=loss.item(),norm=norm.item(),delta=(start-mem[-1].initial).abs().max().item()))

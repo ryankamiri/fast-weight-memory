@@ -1,5 +1,6 @@
 """Neural-only pilots. Every trainable system excludes ordered copying."""
 from scripts import modal_pairs168 as parent
+from jaxtyping import Float
 from scripts.modal_pairs168 import a,m,u,h,s,write,torch,F,modal,random,Path,time,json,digest,orig
 NAME='taal-169-neural'
 DIR=parent.DIR.parent/'169_neural'
@@ -101,13 +102,15 @@ def work(model,c,p,tok,ds,commit,ck=None,small=False):
         st=state(model,mem,c,x)
         z=a.logits(model,mem,ct,c,st,q,y[:,:-1],d+1)
         losses=F.cross_entropy(z.flatten(0,1),y.flatten(),reduction='none').reshape(y.shape)
-        loss=losses.mean()
+        loss: Float[torch.Tensor, ""] = losses.mean()
         if c.get('contrast'):
             index=torch.arange(len(rows),device=y.device)
             val=z[index,0,y[:,0]]
             loss=loss+F.softplus(z[index,0,y[index^1,0]]-val).mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         before=mem[-1].initial.detach().clone()
         opt.step()
         logs.append(dict(step=len(logs)+1,d=d,loss=loss.item(),value=losses[:,:-1].mean().item(),delta=(before-mem[-1].initial).abs().max().item(),norm=norm.item(),gold=[r['gold'] for r in rows]))

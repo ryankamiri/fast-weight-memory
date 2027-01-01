@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 import torch.nn.functional as F
 from transformers import Qwen3Config
@@ -17,7 +18,7 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 class TaalQwen3CausalLMTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(37)
-        self.ids = torch.randint(0, 40, (1, 11))
+        self.ids: Int[torch.Tensor, "1 11"] = torch.randint(0, 40, (1, 11))
 
     def config(self, **kwargs):
         options = dict(
@@ -144,7 +145,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
         self.assertIsInstance(result, TaalQwen3CausalLMOutput)
         logits = model.lm_head(result.hidden_states[-1]).float()
-        expected = F.cross_entropy(
+        expected: Float[torch.Tensor, ""] = F.cross_entropy(
             logits[:, :-1].reshape(-1, 40),
             labels[:, 1:].reshape(-1),
         )
@@ -164,11 +165,11 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
         self.assertIsInstance(bridge, TaalQwen3BridgeMemoryOutput)
         bridge_logits = model.lm_head(bridge.hidden_states[-1]).float()
-        all_expected = F.cross_entropy(
+        all_expected: Float[torch.Tensor, ""] = F.cross_entropy(
             bridge_logits[:, :-1].reshape(-1, 40),
             labels[:, 1:].reshape(-1),
         )
-        delayed_expected = F.cross_entropy(
+        delayed_expected: Float[torch.Tensor, ""] = F.cross_entropy(
             bridge_logits[:, :-1].reshape(-1, 40),
             delayed[:, 1:].reshape(-1),
         )
@@ -267,7 +268,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
     def test_blocked_prefill_inserts_learned_prefix_once(self):
         model = TaalQwen3ForCausalLM(self.config()).eval()
         model.model.layers[0].taal.residual_gate.fill_(0.75)
-        persistent_mask = torch.arange(self.ids.shape[1]) < 2
+        persistent_mask: Bool[torch.Tensor, "S"] = torch.arange(self.ids.shape[1]) < 2
         expected = model(
             self.ids,
             use_cache=True,
@@ -300,8 +301,8 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         state = None
         memory_shapes = None
         for turn in range(20):
-            segment = torch.randint(0, 40, (1, 7))
-            persistent_mask = (
+            segment: Int[torch.Tensor, "1 7"] = torch.randint(0, 40, (1, 7))
+            persistent_mask: Bool[torch.Tensor, "7"] | None = (
                 torch.arange(7) < 2 if turn == 0 else None
             )
             output = model.prefill(

@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -33,7 +34,7 @@ class AddressTests(unittest.TestCase):
     @torch.inference_mode()
     def test_capture_matches_native_and_normalized_inputs(self):
         model = self.model()
-        ids = torch.tensor([[1, 2, 3]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[1, 2, 3]])
         expected = model.prefill(ids)
         capture = AddressCapture(model, start=0, persistent=True)
         with capture:

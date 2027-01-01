@@ -2,6 +2,7 @@ import dataclasses
 import math
 import unittest
 
+from jaxtyping import Float
 import torch
 
 from architectures.titans.state import NeuralMemoryState
@@ -50,10 +51,10 @@ class TraceBufferTests(unittest.TestCase):
     def test_buffer_holds_only_owned_detached_scalar_summaries(self):
         buffer = _TraceBuffer(True, 100, 10)
         recorder = _LayerRecorder(0, 4, 1, buffer)
-        weight = torch.ones(1, 2, 2, requires_grad=True)
+        weight: Float[torch.Tensor, "1 2 2"] = torch.ones(1, 2, 2, requires_grad=True)
         state = NeuralMemoryState({'w': weight}, {'w': torch.zeros_like(weight)})
-        gate = torch.tensor(0.7, requires_grad=True)
-        incoming = torch.ones(1, 1, 2, requires_grad=True)
+        gate: Float[torch.Tensor, ""] = torch.tensor(0.7, requires_grad=True)
+        incoming: Float[torch.Tensor, "1 1 2"] = torch.ones(1, 1, 2, requires_grad=True)
         recorder.begin_call(text_length=1, persistent_count=0)
         recorder.record_write(state, {'w': torch.ones(1, 1, 2, 2)}, state,
                               torch.ones(1, 1, dtype=torch.bool), torch.ones(1, 1))

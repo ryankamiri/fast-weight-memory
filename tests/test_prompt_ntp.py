@@ -4,6 +4,7 @@ import copy
 from tempfile import TemporaryDirectory
 import unittest
 
+from jaxtyping import Int
 import torch
 import torch.nn.functional as F
 
@@ -36,8 +37,8 @@ class PromptNTPTests(unittest.TestCase):
                 output = forward_batch(self.model, batch, loss_config)
                 answer_terms, prompt_terms = [], []
                 for lane, row in enumerate(self.rows):
-                    labels = torch.tensor(row["labels"])[1:]
-                    ids = torch.tensor(row["input_ids"])[1:]
+                    labels: Int[torch.Tensor, "S-1"] = torch.tensor(row["labels"])[1:]
+                    ids: Int[torch.Tensor, "S-1"] = torch.tensor(row["input_ids"])[1:]
                     token_loss = F.cross_entropy(output.logits[lane, :len(ids)].float(), ids, reduction="none")
                     answer_mask = labels != -100
                     weights = torch.where(ids == self.model.config.eos_token_id, eos_weight, 1.0)

@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from jaxtyping import Float, Int
 import torch
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.lora import LoRALinear
@@ -17,9 +18,9 @@ class LoRATests(unittest.TestCase):
         frozen = {n: p.detach().clone() for n,p in model.named_parameters() if not p.requires_grad}
         for layer in model.modules():
             if isinstance(layer, LoRALinear):
-                x = torch.randn(2, layer.in_features)
+                x: Float[torch.Tensor, "2 D_in"] = torch.randn(2, layer.in_features)
                 torch.testing.assert_close(layer(x), torch.nn.functional.linear(x,layer.weight,layer.bias),rtol=0,atol=0)
-        ids = torch.randint(0, config.vocab_size,(2,13))
+        ids: Int[torch.Tensor, "2 13"] = torch.randint(0, config.vocab_size,(2,13))
         opt = torch.optim.AdamW(trainable, lr=1e-3)
         model.gradient_checkpointing_enable({'use_reentrant':False})
         for _ in range(2):
@@ -88,7 +89,7 @@ class LoRATests(unittest.TestCase):
         with torch.no_grad():
             for n,p in parent.named_parameters():
                 if '.taal.' in n:p.add_(.01)
-        ids=torch.randint(0,40,(1,13))
+        ids: Int[torch.Tensor, "1 13"] = torch.randint(0,40,(1,13))
         with tempfile.TemporaryDirectory() as path:
             parent.save_pretrained(path)
             settings=TaalModelConfig(**{f.name:getattr(cfg,f.name) for f in fields(TaalModelConfig) if hasattr(cfg,f.name)})

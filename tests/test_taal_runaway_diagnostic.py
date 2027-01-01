@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -23,7 +24,7 @@ class RunawayDiagnosticTests(unittest.TestCase):
             memory_conv_kernel_size=2, memory_chunk_size=1, num_persistent_tokens=2)
         config._attn_implementation = "sdpa"
         self.model = TaalQwen3ForCausalLM(config).eval()
-        self.ids = torch.randint(0, 32, (1, 9))
+        self.ids: Int[torch.Tensor, "1 9"] = torch.randint(0, 32, (1, 9))
         self.options = {"execution_block_size": 4, "max_new_tokens": 3, "do_sample": False, "eos_token_id": []}
 
     def test_full_generation_bitwise_parity_and_complete_scalar_coverage(self):
@@ -94,7 +95,7 @@ class RunawayDiagnosticTests(unittest.TestCase):
         self.assertEqual(candidate_reasons({"metrics": {"weight_before": 1., "weight_after": 2.}}, 1), [])
 
     def test_observation_norm_does_not_overflow_at_real_failure_scale(self):
-        value = torch.full((128,), 1e28, dtype=torch.bfloat16)
+        value: Float[torch.Tensor, "128"] = torch.full((128,), 1e28, dtype=torch.bfloat16)
         self.assertFalse(torch.isfinite(value.norm()))
         self.assertTrue(torch.isfinite(norm64(value)))
 

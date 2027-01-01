@@ -1,5 +1,6 @@
 """Matched resumes and causal tests on tiny associative retrieval checkpoints."""
 from scripts import modal_micro187 as w
+from jaxtyping import Int
 from scripts.modal_micro187 import a,s,h,m,e,cap,torch,patch,random,json,time,digest,Path,modal
 NAME=w.NAME
 app=modal.App(NAME,include_source=False)
@@ -37,9 +38,9 @@ def interventions(model,mem,r,batch):
         out[tag]=oracle(other[1])
         if offset==0:
             out['swapped_state']=read((other[0],refs,q,y,n))
-    x=h.tensor(model,[b['ctx'] for b in batch])
+    x: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx'] for b in batch])
     if r['banks']==2:
-        pos=h.tensor(model,[[t['pos'] for t in b['rows']] for b in batch])
+        pos: Int[torch.Tensor, "B N"] = h.tensor(model,[[t['pos'] for t in b['rows']] for b in batch])
         out['write_gate']=s.bank.mix(mem,model.model.embed_tokens(x),True)[:,0,:,0].gather(1,pos).flatten().tolist()
         flipped=[tuple(t.flip(1) for t in layer) for layer in st]
         out['flip']=read((flipped,refs,q,y,n))

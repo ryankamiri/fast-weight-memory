@@ -5,6 +5,7 @@ import re
 import time
 from pathlib import Path
 import modal
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from tokenizers import Tokenizer
@@ -49,9 +50,9 @@ def query(model,mem,ids,c,states,last):
     if arm=='R':
         logits=model(input_ids=ids,use_cache=False,logits_to_keep=last).logits.float()
     else:
-        x=model.model.embed_tokens(ids)
+        x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
         n,t,_=x.shape
-        pos=torch.arange(t,device=x.device)
+        pos: Int[torch.Tensor, "S"] = torch.arange(t,device=x.device)
         rope=model.model.rotary_emb(x,pos[None])
         causal=pos[:,None]>=pos[None,:]
         route=bank.mix(mem,x,False) if c['banks'] else None
@@ -59,7 +60,8 @@ def query(model,mem,ids,c,states,last):
             a=l.self_attn
             u=l.input_layernorm(x)
             raw=[p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
-            def heads(z):return z.view(n,t,-1,a.head_dim).transpose(1,2)
+            def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
+                return z.view(n, t, -1, a.head_dim).transpose(1, 2)
             q,k,v=map(heads,raw)
             qr,kr=m.apply_rotary_pos_emb(q,k,*rope)
             h=direct=None
@@ -128,7 +130,9 @@ def step(model,mem,opt,c,groups,i):
     for parts in groups:
         for x,q,y,rep in pieces(parts,model.device):
             z=score_prefix(model,mem,c,x,q,y,rep)
-            ce=F.cross_entropy(z.flatten(0,1),y.flatten(),reduction='none').view_as(y)
+            ce: Float[torch.Tensor, "R S_target"] = F.cross_entropy(
+                z.flatten(0, 1), y.flatten(), reduction="none"
+            ).view_as(y)
             weight=len(y)/c['batch']
             loss=ce.mean()*weight
             reg=loss.new_zeros(())
@@ -137,7 +141,9 @@ def step(model,mem,opt,c,groups,i):
                 reg=.5*(1+route.prod(1)).mean()*weight
             losses.append(torch.stack([loss.detach(),reg.detach(),ce[:,:-1].detach().sum(),ce.new_tensor(y[:,:-1].numel())]))
             (loss+reg).backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     ce,aux,nll,count=torch.stack(losses).sum(0).tolist()
     change=(before-param.detach()).abs().max().item()

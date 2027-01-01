@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 
 import torch
+from jaxtyping import Float, Shaped
 import transformers
 
 from architectures.shared.qwen.cache import SlidingWindowKVCache
@@ -51,7 +52,9 @@ def checkpoint_fingerprint(checkpoint: Path) -> str:
     return digest.hexdigest()
 
 
-def _cpu_tensor(value: torch.Tensor | None, batch_index: int | None = None):
+def _cpu_tensor(
+    value: Shaped[torch.Tensor, "*axes"] | None, batch_index: int | None = None
+) -> Shaped[torch.Tensor, "*sliced_axes"] | None:
     if value is None:
         return None
     if batch_index is not None:
@@ -186,7 +189,7 @@ class PrefixStore:
         if saved_cache["persistent_positions"] is not None:
             cache.persistent_positions = saved_cache["persistent_positions"].to(device).clone()
         for layer, saved_layer in zip(cache.layers, saved_cache["layers"]):
-            keys = saved_layer["keys"].to(device).clone()
+            keys: Float[torch.Tensor, "B h_kv S_kv d_head"] = saved_layer["keys"].to(device).clone()
             layer.lazy_initialization(keys)
             layer.keys = keys
             layer.values = saved_layer["values"].to(device).clone()

@@ -10,6 +10,7 @@ import statistics
 import time
 
 import modal
+from jaxtyping import Bool, Float
 import torch
 
 import architectures.titans.neural_memory as memory_module
@@ -78,7 +79,7 @@ def measure_qwen_update(model, row, config, snapshot, optimizer=None, scheduler=
     learning_rates = [group["lr"] for group in optimizer.param_groups]
     normalized = {}
 
-    def capture_hidden(module, arguments, result):
+    def capture_hidden(module, arguments, result: Float[torch.Tensor, "B S D_model"]):
         normalized["hidden"] = result.detach()
 
     handle = model.model.norm.register_forward_hook(capture_hidden)
@@ -101,9 +102,11 @@ def measure_qwen_update(model, row, config, snapshot, optimizer=None, scheduler=
         captured = {"loss": output.loss.detach().cpu().clone()}
         # CUDA training uses fused loss without materializing logits. Reconstruct
         # only supervised-position logits after timing, preserving that real path.
-        prediction_mask = batch["labels"][:, 1:] != -100
+        prediction_mask: Bool[torch.Tensor, "B S-1"] = batch["labels"][:, 1:] != -100
         with torch.no_grad():
-            answer_hidden = normalized["hidden"][:, :-1][prediction_mask]
+            answer_hidden: Float[torch.Tensor, "N_supervised D_model"] = normalized["hidden"][:, :-1][
+                prediction_mask
+            ]
             captured["answer_logits"] = model.lm_head(answer_hidden).detach().cpu().clone()
         state_metadata = {}
         for index, state in output.state.memory_states.items():

@@ -1,5 +1,6 @@
 """Frozen C specialist, long prompt interventions. No gold labels used in forward."""
 from scripts import modal_p0_159 as w
+from jaxtyping import Int
 from scripts.modal_p0_159 import m,h,s,u,torch,modal,json,time,Path,F
 NAME='taal-161-repair'
 DIR=w.DIR.parent/'161_repair'
@@ -35,7 +36,7 @@ def evaluate(model,c,tok,ds,small=False):
                 for r,st,gate in h.batches(model,mem,recipe,c,rows):
                     assert layer==0
                     mat,banks=st
-                    q=h.tensor(model,[r['q']])
+                    q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
                     z=s.segment(model,mem,q,banks)[:,-1]+w.bonus(model,mem,recipe,mat,q)[:,0]
                     gen,stop=m.generate(model,mem,recipe,r['ctx'],r['q'],'native',st,10)
                     assert not gen or gen[0]==int(z.argmax())

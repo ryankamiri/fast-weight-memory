@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import time
 import modal
+from jaxtyping import Float, Int
 import torch
 from evaluation.storage import atomic_json,file_sha256
 from evaluation.models import load_model
@@ -36,7 +37,7 @@ def run_probe(model,contexts,output,progress,deadline):
     for i,c in enumerate(contexts):
         key=(len(c['prefix_ids']),math.ceil((max(b for a,b in c['fact_spans'])+8)/8)*8)
         groups.setdefault(key,[]).append(i)
-    features={}
+    features: dict[str, Float[torch.Tensor, "N L P"]] = {}
     done=0
     for indices in groups.values():
         for start in range(0,len(indices),4):
@@ -50,23 +51,26 @@ def run_probe(model,contexts,output,progress,deadline):
             done+=len(idx)
             progress({'phase':'extracting','contexts_complete':done,'contexts_total':len(contexts)})
     torch.save(features,output/'fast-weight-features.pt')
-    labels=torch.tensor([c['labels'] for c in contexts])
+    labels: Int[torch.Tensor, "N 2"] = torch.tensor([c['labels'] for c in contexts])
     train=[i for i,c in enumerate(contexts) if c['split']=='train']
     test=[i for i,c in enumerate(contexts) if c['split']=='test']
     result={'readers':{},'feature_shapes':{s:list(x.shape) for s,x in features.items()}}
     for stage,x in features.items():
         check()
+        gram: Float[torch.Tensor, "N N"]
         gram,scales=state_gram(x,train,device)
         torch.save({'gram':gram,'layer_scales':scales},output/f'{stage}-kernel.pt')
         result['readers'][stage]=fit_reader(gram,labels,contexts)
         progress({'phase':'reader-fit','stage':stage,'test':result['readers'][stage]['splits']['test']})
-    oracle=torch.nn.functional.one_hot(labels,8).double().flatten(1).unsqueeze(1)
+    oracle: Float[torch.Tensor, "N 1 16"] = (
+        torch.nn.functional.one_hot(labels, 8).double().flatten(1).unsqueeze(1)
+    )
     gram,_=state_gram(oracle,train)
     result['oracle_binding']=fit_reader(gram,labels,contexts)
-    candidate=torch.tensor([c['value_pair'] for c in contexts])
+    candidate: Int[torch.Tensor, "N 2"] = torch.tensor([c['value_pair'] for c in contexts])
     result['candidate_set_only']=prediction_metrics(candidate,labels,contexts,test)
     result['no_state']=prediction_metrics(torch.zeros_like(labels),labels,contexts,test)
-    native=torch.full_like(labels,-1)
+    native: Int[torch.Tensor, "N 2"] = torch.full_like(labels,-1)
     native_tokens=[]
     questions=[(i,j,q) for i in test for j,q in enumerate(contexts[i]['questions'])]
     groups={}
@@ -76,7 +80,9 @@ def run_probe(model,contexts,output,progress,deadline):
         for start in range(0,len(rows),4):
             check()
             batch=rows[start:start+4]
-            ids=torch.tensor([q['prompt_input_ids'] for i,j,q in batch],device=device)
+            ids: Int[torch.Tensor, "B S"] = torch.tensor(
+                [q["prompt_input_ids"] for i, j, q in batch], device=device
+            )
             with torch.inference_mode():pred=model.prefill(ids).logits[:,-1].argmax(-1).cpu().tolist()
             for (i,j,q),token in zip(batch,pred):
                 mapping={r['answer_id']:contexts[i]['labels'][k] for k,r in enumerate(contexts[i]['questions'])}

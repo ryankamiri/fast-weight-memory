@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from jaxtyping import Float, Int
 import torch
 
 from evaluation.shared.batched_generation import capture_equal_length_generation
@@ -33,7 +34,7 @@ def fork_memory_control(state, donors=None):
         B = next(iter(next(iter(state.memory_states.values())).weights.values())).shape[0]
         if sorted(donors) != list(range(B)):
             raise ValueError('Donors must permute the current batch')
-        def select(value):
+        def select(value: Float[torch.Tensor, "B *axes"]) -> Float[torch.Tensor, "B *axes"]:
             return value[donors].clone()
         result.memory_states = {layer: map_neural_state(memory, select)
                                 for layer, memory in state.memory_states.items()}
@@ -55,7 +56,9 @@ def capture_controls(model, rows, max_new_tokens=16, execution_block_size=128):
     if not 0 < start < lengths.pop():
         raise ValueError('Query boundary must split the prompt')
     device = next(model.parameters()).device
-    prefixes = torch.tensor([r['prompt_input_ids'][:start] for r in rows], device=device)
+    prefixes: Int[torch.Tensor, "B S"] = torch.tensor(
+        [r["prompt_input_ids"][:start] for r in rows], device=device
+    )
     queries = [r['prompt_input_ids'][start:] for r in rows]
     with BatchedTaalTraceRecorder(model, list(range(model.config.num_hidden_layers)), 4) as trace:
         prefix = model.prefill(prefixes, execution_block_size=execution_block_size)

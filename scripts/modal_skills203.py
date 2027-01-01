@@ -1,5 +1,7 @@
 """One wide neural bank. Controlled sequence, persistence and selection pilots."""
 from scripts import modal_invariance201 as par
+from architectures.taal.qwen import memory_shapes as ms
+from jaxtyping import Bool, Float, Int
 from scripts.modal_invariance201 import diag,first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F
 from unittest.mock import patch
 import random,math
@@ -22,10 +24,10 @@ def work(model,c,ds,ck,pilot,p,commit):
     assert digest(pilot)==c['pilot']
     state=torch.load(pilot,map_location='cpu',weights_only=True)
     assert state['contract']==c['parent']
-    vocab=mem[0].copy_path.vocab
+    vocab: Float[torch.Tensor, "vocab_size D_model"] = mem[0].copy_path.vocab
     ad=diag.Adapter(vocab,mem[0].w,'address')
     ad.load_state_dict(state['adapter'])
-    head=torch.nn.Parameter(state['head'].to(model.device).clone())
+    head: Float[torch.Tensor, "D_model H*d_m"] = torch.nn.Parameter(state['head'].to(model.device).clone())
     opt=torch.optim.AdamW([head])
     opt.add_param_group(dict(params=list(ad.parameters())))
     opt.load_state_dict(state['opt'])
@@ -48,12 +50,19 @@ def work(model,c,ds,ck,pilot,p,commit):
     params=[head,*ad.parameters(),*extra.parameters()]
     n=len(ds[task]['train'][0]['rows'])
     def write(bs,track=False):
-        ids=h.tensor(model,[b['ctx'] for b in bs])
+        ids: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx'] for b in bs])
         slots=h.tensor(model,[[t['pos'] for t in b['rows']] for b in bs])
-        loc=ad.address(ids,vocab)
+        loc: Float[torch.Tensor, "B 1 T d_m"] = ad.address(ids,vocab)
         count=0
         keys=[];history=[]; changes=[]
-        def step(w,mu,k,v,eta,beta):
+        def step(
+            w: ms.Weights,
+            mu: ms.Momentum,
+            k: ms.WriteVectors,
+            v: ms.WriteVectors,
+            eta: ms.WriteStrength,
+            beta: ms.MomentumCoefficient,
+        ) -> ms.WriteState:
             nonlocal count
             i=count//len(mem)
             count+=1
@@ -70,6 +79,8 @@ def work(model,c,ds,ck,pilot,p,commit):
                 v=v.repeat(2,1,1,1)
                 k=k.repeat(2,1,1,1)
                 beta=torch.cat([beta,beta])
+            new: ms.Weights
+            vel: ms.Momentum
             new,vel=a.update(w,mu,k,v@ad.value,eta,beta,'mse' if arm=='mse' else 'dot')
             if track or arm=='preserve':
                 if len(history)<=i:history.append([])
@@ -81,47 +92,59 @@ def work(model,c,ds,ck,pilot,p,commit):
             _,banks,cache=a.encode(model,mem,r,ids)
         assert count==len(mem)*(ids.size(1)//512) and cache is None
         return banks,keys,history,changes
-    def read(bs,banks,keys,prior=None):
+    def read(bs, banks, keys, prior: Int[torch.Tensor, "R S_prefix"] | None = None):
         rows=[t for b in bs for t in b['rows']]
-        q=h.tensor(model,[t['q'] for t in rows])
+        q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[t['q'] for t in rows])
         L=max(len(t['y']) for t in rows)
-        y=h.tensor(model,[t['y']+[r['eos']]*(L-len(t['y'])) for t in rows])
-        mask=torch.arange(L,device=dev)[None,:]<h.tensor(model,[len(t['y']) for t in rows])[:,None]
+        y: Int[torch.Tensor, "R S_target"] = h.tensor(
+            model, [t["y"] + [r["eos"]] * (L - len(t["y"])) for t in rows]
+        )
+        mask: Bool[torch.Tensor, "R S_target"] = (
+            torch.arange(L, device=dev)[None, :] < h.tensor(model, [len(t["y"]) for t in rows])[:, None]
+        )
         if prior is None:prior=y[:,:-1]
         size=prior.size(1)+1
-        addr=ad.address(torch.cat([q,prior],1),vocab)
-        parts=[]; sims=[]
-        def recall(l,u,raw,w,route,recipe):
-            z=F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+        addr: Float[torch.Tensor, "R 1 S d_m"] = ad.address(torch.cat([q,prior],1),vocab)
+        parts: list[Float[torch.Tensor, "R S_logits H*d_m"]] = []
+        sims = []
+        def recall(
+            l,
+            u: Float[torch.Tensor, "R S D_model"],
+            raw: Float[torch.Tensor, "R S D_q"],
+            w: ms.Weights,
+            route: Float[torch.Tensor, "R 1 S 1"] | None,
+            recipe,
+        ) -> ms.LayerRead:
+            z: ms.HeadRead = F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
             if arm=='position':
                 z=torch.cat([z[:,:,:-size],F.normalize(z[:,:,-size:]+extra['pos'][:size],dim=-1)],2)
             if arm=='align':
                 k=keys[len(parts)]
                 sims.append(z[:,:,-size].view(len(bs),n,k.size(1),d).transpose(1,2)@k.transpose(-1,-2))
-            init=tuple(F.normalize(t,dim=-2) for t in l.initial)
+            init: ms.Weights = tuple(F.normalize(t,dim=-2) for t in l.initial)
             if arm=='wider':
                 x,t=init
                 init=(torch.cat([x,x.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
-            def apply(weights):
+            def apply(weights: ms.Weights) -> ms.HeadRead:
                 return a.read(z,tuple(t.repeat_interleave(n,0) for t in weights))
             if arm=='dual':
                 left,right=zip(*(t.chunk(2) for t in w))
                 prob=torch.sigmoid((z*extra['choose']).sum(-1,keepdim=True)*10)
-                val=apply(left)*prob+apply(right)*(1-prob)
+                val: ms.HeadRead = apply(left)*prob+apply(right)*(1-prob)
             else:val=apply(w)
-            delta=F.rms_norm(val-a.read(z,init),(d,),eps=1e-12)
-            out=(delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
+            delta: ms.HeadRead = F.rms_norm(val-a.read(z,init),(d,),eps=1e-12)
+            out: ms.LayerRead = (delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
             parts.append(out[:,-size:])
             return out
         with patch.object(a,'recall',recall):
-            z=a.logits(model,mem,r,(None,banks,None),q,prior,size)
-        x=torch.stack(parts).mean(0)
-        rep=F.normalize(F.linear(x,head),dim=-1)
-        aux=32*(rep@vocab.T)
-        scores=z+aux
+            z: ms.Logits = a.logits(model,mem,r,(None,banks,None),q,prior,size)
+        x: Float[torch.Tensor, "R S_logits H*d_m"] = torch.stack(parts).mean(0)
+        rep: Float[torch.Tensor, "R S_logits D_model"] = F.normalize(F.linear(x,head),dim=-1)
+        aux: ms.Logits = 32*(rep@vocab.T)
+        scores: ms.Logits = z+aux
         scores[:,0]=aux[:,0]
         if arm=='stop':
-            v=extra['halt']
+            v: Float[torch.Tensor, "H*d_m+9"] = extra['halt']
             scores[:,:,r['eos']]+=10*(F.normalize(x,dim=-1)@v[:-9]+v[-9:][:size])
         return scores,aux,rep,y,mask,sims,x
     train,test=[ds[task][key] for key in ('train','test')]
@@ -137,12 +160,12 @@ def work(model,c,ds,ck,pilot,p,commit):
             bs=data[off:off+bsize]
             w,k,_,_=write(bs)
             scores,aux,rep,y,mask,_,x=read(bs,w,k)
-            forced=scores.argmax(-1)
+            forced: Int[torch.Tensor, "R S_logits"] = scores.argmax(-1)
             pred=forced
             if full:
                 pred=y[:,:0]
                 for _ in range(y.size(1)):
-                    step=read(bs,w,k,pred)[0][:,-1].argmax(-1)
+                    step: Int[torch.Tensor, "R"] = read(bs,w,k,pred)[0][:,-1].argmax(-1)
                     pred=torch.cat([pred,step[:,None]],1)
             rep_sim=(rep[:,:-1]*rep[:,1:]).sum(-1)
             for u,v,f,ok,cos in zip(y.tolist(),pred.tolist(),forced.tolist(),mask.tolist(),rep_sim.tolist()):
@@ -169,7 +192,7 @@ def work(model,c,ds,ck,pilot,p,commit):
         banks,keys,history,_=write(bs)
         scores,aux,rep,y,mask,sims,x=read(bs,banks,keys)
         valid=mask&(y!=r['eos'])
-        loss=F.cross_entropy(scores[mask],y[mask])
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(scores[mask],y[mask])
         if arm=='direct':loss=loss+.5*F.cross_entropy(aux[valid],y[valid])
         if arm=='reconstruct':loss=loss+2*(rep[valid]-vocab[y[valid]]).square().sum(-1).mean()
         if arm=='preserve':
@@ -186,7 +209,7 @@ def work(model,c,ds,ck,pilot,p,commit):
         if arm=='edit':
             loss=loss+2*(rep[:,0]-vocab[y[:,0]]).view(2,n,-1).diff(dim=0).square().sum(-1).mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         opt.step()
         logs.append([loss.item(),norm.item()])
         if i==0:print('update',logs[-1],flush=True)

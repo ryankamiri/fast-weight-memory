@@ -3,6 +3,7 @@ import json,random,time,hashlib
 from pathlib import Path
 from itertools import combinations
 import modal
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from scripts import modal_partner_dev as base
@@ -78,7 +79,9 @@ def update(model,mem,opt,batch):
         l=F.cross_entropy(z,y[i:i+4],reduction='sum')/len(y)
         l.backward()
         loss+=l.detach()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     before=[m.a.detach().clone() for m in mem.values()]
     opt.step()
     change=torch.stack([(a-m.a.detach()).abs().max() for a,m in zip(before,mem.values())])
@@ -90,7 +93,7 @@ def evaluate(model,mem,batch,freeze=False):
     x,y=batch
     z=torch.cat([logits(model,mem,u,216 if freeze else None) for u in x.split(16)])
     assert z.isfinite().all()
-    pred=z.argmax(1)
+    pred: Int[torch.Tensor, "B"] = z.argmax(1)
     i=torch.arange(len(y),device=x.device)
     margins=z[i,y]-z[i,y[i^1]]
     ok=pred==y

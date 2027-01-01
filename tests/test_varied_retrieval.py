@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tokenizers.decoders import ByteLevel
+from jaxtyping import Int
 import torch
 import yaml
 
@@ -176,8 +177,8 @@ class VariedRetrievalTests(unittest.TestCase):
         model.model.layers[0].taal.residual_gate.data.fill_(0.05)
         parameters = configure_trainable_parameters(model, "taal_only")
         row = min(self.bundle["train"], key=lambda item: len(item["input_ids"]))
-        ids = torch.tensor([row["input_ids"]])
-        labels = torch.tensor([row["labels"]])
+        ids: Int[torch.Tensor, "1 S"] = torch.tensor([row["input_ids"]])
+        labels: Int[torch.Tensor, "1 S"] = torch.tensor([row["labels"]])
         optimizer = torch.optim.AdamW(parameters, lr=3e-4)
         for eos_weight in (0.0, 1.0):
             optimizer.zero_grad()

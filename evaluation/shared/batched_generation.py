@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from time import perf_counter
 
+from jaxtyping import Bool, Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -46,7 +47,7 @@ def capture_equal_length_generation(
     if not isinstance(eos, list) or any(type(token) is not int or token < 0 for token in eos):
         raise ValueError("EOS must be a nonnegative token ID or list")
     device = next(model.parameters()).device
-    ids = torch.tensor(prompts, dtype=torch.long, device=device)
+    ids: Int[torch.Tensor, "B S"] = torch.tensor(prompts, dtype=torch.long, device=device)
     B = len(prompts)
     offset = 0 if state is None else state.tokens_seen
     recorder = BatchedTaalTraceRecorder(model, list(range(model.config.num_hidden_layers)), B,
@@ -62,11 +63,11 @@ def capture_equal_length_generation(
         output = model.prefill(ids, execution_block_size=execution_block_size, memory_read_scale=memory_read_scale,
                                state=state, prepend_memory_tokens=state is None)
         for _ in range(max_new_tokens):
-            logits = output.logits[:, -1]
-            active_mask = torch.tensor(active, dtype=torch.bool, device=device)
+            logits: Float[torch.Tensor, "B vocab_size"] = output.logits[:, -1]
+            active_mask: Bool[torch.Tensor, "B"] = torch.tensor(active, dtype=torch.bool, device=device)
             if not bool(torch.isfinite(logits[active_mask]).all()):
                 raise ValueError("Cannot generate from non-finite active-session logits")
-            tokens = logits.argmax(-1, keepdim=True)
+            tokens: Int[torch.Tensor, "B 1"] = logits.argmax(-1, keepdim=True)
             # Completed lanes are never read again. Their independent state is discarded.
             chosen = tokens[:, 0].tolist()
             for lane, enabled in enumerate(active):

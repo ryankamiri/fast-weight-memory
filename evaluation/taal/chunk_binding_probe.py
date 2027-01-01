@@ -1,14 +1,17 @@
 """C8 evaluation-only storage probes and fixed-writer paired read interventions."""
 from types import MethodType
+from jaxtyping import Bool, Float, Int
 import torch
 import torch.nn.functional as F
 
 
-def copied(weights):
+def copied(weights: dict[str, Float[torch.Tensor, "B *param"]]) -> dict[str, Float[torch.Tensor, "B *param"]]:
     return {name: tensor.detach().clone() for name, tensor in weights.items()}
 
 
-def difference(x):
+def difference(x: Float[torch.Tensor, "2 *axes"]):
+    a: Float[torch.Tensor, "P"]
+    b: Float[torch.Tensor, "P"]
     a, b = x[0].float().flatten(), x[1].float().flatten()
     return {'relative_l2': float((a-b).norm() / ((a.norm()+b.norm())/2).clamp_min(1e-12)),
             'cosine': float(F.cosine_similarity(a[None], b[None])[0]),
@@ -45,12 +48,22 @@ class ChunkBindingProbe:
         self.writer_checks = 0
 
     def wrap(self, layer, original):
-        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
+        def process(
+            memory,
+            state,
+            queries: Float[torch.Tensor, "B C D"],
+            keys: Float[torch.Tensor, "B C D"],
+            values: Float[torch.Tensor, "B C D"],
+            inputs: Float[torch.Tensor, "B C D"],
+            write_mask: Bool[torch.Tensor, "B C"],
+            output_dtype,
+            controls=None,
+        ):
             start = self.counts[layer]
             end = start + queries.shape[1]
             if end > self.length:
                 raise ValueError('Unexpected extra memory tokens')
-            before = state.weights
+            before: dict[str, Float[torch.Tensor, "B *param"]] = state.weights
             if self.mode == 'native':
                 if start == (min(self.facts)//8)*8:
                     self.snapshots[layer]['pre-first-write'] = copied(before)
@@ -65,6 +78,7 @@ class ChunkBindingProbe:
                 keys, values, inputs, write_mask = event['keys'], event['values'], event['inputs'], event['mask']
                 if self.mode == 'query-swap':
                     queries = event['queries'].flip(0)
+            output: Float[torch.Tensor, "B C D"]
             output, after = original(state, queries, keys, values, inputs, write_mask, output_dtype, controls)
             if event is not None:
                 for kind in ('weights', 'momentum', 'pending_gradient'):
@@ -93,10 +107,12 @@ class ChunkBindingProbe:
                         fact_index = row['metadata']['query_index']
                         if self.mode == 'wrong-write-key': fact_index = 1-fact_index
                         selected.append(self.reference.fact_vectors[layer][fact_index][0][batch])
-                    oracle = torch.stack(selected)[:,None]
+                    oracle: Float[torch.Tensor, "B 1 D"] = torch.stack(selected)[:,None]
                     boundary = state.pending_count+queries.shape[1] == 8
                     read_weights = after.weights if boundary else before
-                    replacement = memory.memory_mlp(oracle.float(), weights=read_weights).predicted_values
+                    replacement: Float[torch.Tensor, "B 1 D"] = memory.memory_mlp(
+                        oracle.float(), weights=read_weights
+                    ).predicted_values
                     output = output.clone()
                     output[:,-1:] = replacement.to(output_dtype)
             if self.mode == 'native':
@@ -122,7 +138,7 @@ class ChunkBindingProbe:
 
     def hook(self, layer):
         def capture(adapter, args, output):
-            hidden = args[0]
+            hidden: Float[torch.Tensor, "B S D_model"] = args[0]
             start = self.text_counts[layer]
             end = start + hidden.shape[1]
             query_text = self.query-self.prefix
@@ -155,17 +171,23 @@ class ChunkBindingProbe:
         for layer in self.queries:
             record = {'layer':layer}
             for name, values in [('query',self.queries),('read',self.reads),('injection',self.injections)]:
-                tensor = torch.cat(values[layer],dim=1)
+                tensor: Float[torch.Tensor, "B S D_feature"] = torch.cat(values[layer],dim=1)
                 record[name] = {'whole_query':difference(tensor), 'answer_driver':difference(tensor[:,-1])}
             if self.mode == 'native':
                 memory = self.model.model.layers[layer].taal.neural_memory
-                keys = torch.stack([self.fact_vectors[layer][i][0] for i in (0,1)],dim=1)
-                values = torch.stack([self.fact_vectors[layer][i][1] for i in (0,1)],dim=1)
+                keys: Float[torch.Tensor, "B 2 D"] = torch.stack(
+                    [self.fact_vectors[layer][i][0] for i in (0, 1)], dim=1
+                )
+                values: Float[torch.Tensor, "B 2 D"] = torch.stack(
+                    [self.fact_vectors[layer][i][1] for i in (0, 1)], dim=1
+                )
                 record['fact_key_difference'] = difference(keys[0])
                 record['fact_value_difference'] = difference(values[0])
                 record['storage'] = {}
                 for label, weights in self.snapshots[layer].items():
-                    prediction = memory.memory_mlp(keys.float(),weights=weights).predicted_values
+                    prediction: Float[torch.Tensor, "B 2 D"] = memory.memory_mlp(
+                        keys.float(), weights=weights
+                    ).predicted_values
                     record['storage'][label] = {
                         'own_mse':((prediction-values)**2).mean(-1).tolist(),
                         'swapped_value_mse':((prediction-values.flip(1))**2).mean(-1).tolist(),
@@ -178,7 +200,7 @@ class ChunkBindingProbe:
 def run_pair(model, tokenizer, rows, deadline=None, modes=None):
     import time
     device = next(model.parameters()).device
-    ids = torch.tensor([r['prompt_input_ids'] for r in rows],device=device)
+    ids: Int[torch.Tensor, "B S"] = torch.tensor([r['prompt_input_ids'] for r in rows],device=device)
     targets = [r['input_ids'][len(r['prompt_input_ids'])] for r in rows]
     result = {'example_ids':[r['example_id'] for r in rows], 'fact_positions_by_key':rows[0]['metadata']['fact_token_spans'], 'conditions':{}, 'layers':{}}
     reference = None
@@ -188,9 +210,10 @@ def run_pair(model, tokenizer, rows, deadline=None, modes=None):
             if deadline is not None and time.time()>deadline:raise TimeoutError('Probe budget reached')
             probe = ChunkBindingProbe(model,rows,mode,reference)
             with probe:
-                logits = model.prefill(ids).logits[:,-1].float()
+                logits: Float[torch.Tensor, "B vocab_size"] = model.prefill(ids).logits[:,-1].float()
             if not torch.isfinite(logits).all():raise ValueError('Nonfinite logits')
             if mode == 'native':
+                baseline_logits: Float[torch.Tensor, "B vocab_size"]
                 reference,baseline_logits = probe,logits.clone()
             if mode == 'self':
                 torch.testing.assert_close(logits,baseline_logits,atol=1e-5,rtol=1e-5)

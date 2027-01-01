@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float
 import torch
 from transformers import AutoTokenizer
 import yaml
@@ -95,7 +96,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
         curves = {}
         for cell in CELLS:
             config = recipe(cell)
-            parameter = torch.nn.Parameter(torch.zeros(()))
+            parameter: Float[torch.Tensor, ""] = torch.nn.Parameter(torch.zeros(()))
             optimizer = torch.optim.SGD([parameter], lr=config.optimizer.lr)
             scheduler = build_scheduler(optimizer, config)
             rates = []

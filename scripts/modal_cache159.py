@@ -1,5 +1,6 @@
 """Batch one, synchronized timings on identical token counts and fresh-panel controls."""
 from scripts import modal_p0_159 as w
+from jaxtyping import Int
 from scripts.modal_p0_159 import m,h,s,u,torch,time,Path,json,modal,DIR,ROOT
 import gc
 NAME='taal-159-cached'
@@ -65,10 +66,10 @@ def run(model,c,data,tok,small=False):
     if gpu:torch.cuda.empty_cache()
     fixed=torch.cuda.memory_allocated() if gpu else 0
     r=data['niah_single_2-2k'][0]
-    q=h.tensor(model,[r['q']])
+    q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
     samples=[]
     for length in ([220] if small else [1024,2048,4096,8192,16384]):
-        x=h.tensor(model,[(r['ctx']*100)[:length-q.numel()]])
+        x: Int[torch.Tensor, "B T"] = h.tensor(model,[(r['ctx']*100)[:length-q.numel()]])
         for i in range(2 if small else 4):
             row=measure(model,mem,recipe,c,x,q)
             if i:samples.append(row)

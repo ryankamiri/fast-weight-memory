@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from jaxtyping import Float, UInt8
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
@@ -53,12 +54,12 @@ def fixture_config(root):
 class StochasticModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.weight = nn.Parameter(torch.tensor(0.5))
+        self.weight: Float[torch.Tensor, ""] = nn.Parameter(torch.tensor(0.5))
         self.calls = []
 
     def forward(self, input_ids, labels, state=None, use_cache=False):
         self.calls.append(input_ids[0, 0].item())
-        noise = torch.rand(()) + random.random() + np.random.random()
+        noise: Float[torch.Tensor, ""] = torch.rand(()) + random.random() + np.random.random()
         return SimpleNamespace(loss=(self.weight * noise - input_ids.float().mean()).square())
 
     def save_pretrained(self, path, safe_serialization=True):
@@ -199,7 +200,7 @@ class AcquisitionTests(unittest.TestCase):
             ))
             model.train()
             probes = RetrievalValidation(config, tokenizer, Path(directory) / "run")
-            before = torch.get_rng_state().clone()
+            before: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state().clone()
             metrics = probes(model, Progress(step=1), lambda: False)
             self.assertTrue(model.training)
             torch.testing.assert_close(before, torch.get_rng_state(), rtol=0, atol=0)

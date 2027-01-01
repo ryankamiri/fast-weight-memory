@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from jaxtyping import Int
 import torch
 from transformers import AutoTokenizer
 
@@ -69,7 +70,9 @@ def run_replay_arm(model, tokenizer, source, manifest, arm, scale):
     write_report(arm / "report.json", report)
     print(f"DECODER_REPLAY scale={scale} prompt={prompt_length} forced={len(source.continuation)}", flush=True)
     device = next(model.parameters()).device
-    prompt = torch.tensor([source.example["input_ids"]], dtype=torch.long, device=device)
+    prompt: Int[torch.Tensor, "1 S"] = torch.tensor(
+        [source.example["input_ids"]], dtype=torch.long, device=device
+    )
     try:
         with recorder, monitor, trace:
             output, predictions = replay_fixed_tokens(model, prompt, source.continuation,

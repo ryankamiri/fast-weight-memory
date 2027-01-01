@@ -2,6 +2,7 @@ import copy
 import tempfile
 import unittest
 
+from jaxtyping import Bool, Int
 import torch
 from transformers.models.qwen3.configuration_qwen3 import Qwen3Config
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Model
@@ -13,7 +14,7 @@ from architectures.taal.qwen.model import TaalQwen3Model
 class TaalQwen3ModelTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(29)
-        self.input_ids = torch.randint(0, 40, (2, 9))
+        self.input_ids: Int[torch.Tensor, "2 9"] = torch.randint(0, 40, (2, 9))
 
     def config(self, **kwargs):
         options = dict(
@@ -105,8 +106,8 @@ class TaalQwen3ModelTests(unittest.TestCase):
 
     def test_write_mask_changes_memory_without_masking_host_tokens(self):
         model = TaalQwen3Model(self.config()).eval()
-        blocked = torch.zeros_like(self.input_ids, dtype=torch.bool)
-        enabled = torch.ones_like(self.input_ids, dtype=torch.bool)
+        blocked: Bool[torch.Tensor, "B S"] = torch.zeros_like(self.input_ids, dtype=torch.bool)
+        enabled: Bool[torch.Tensor, "B S"] = torch.ones_like(self.input_ids, dtype=torch.bool)
         with torch.no_grad():
             blocked_output = model(self.input_ids, write_mask=blocked)
             enabled_output = model(self.input_ids, write_mask=enabled)
@@ -195,7 +196,7 @@ class TaalQwen3ModelTests(unittest.TestCase):
         checked = copy.deepcopy(base)
         checked.gradient_checkpointing_enable()
         self.assertTrue(checked.is_gradient_checkpointing)
-        persistent_mask = torch.arange(self.input_ids.shape[1]) < 2
+        persistent_mask: Bool[torch.Tensor, "S"] = torch.arange(self.input_ids.shape[1]) < 2
 
         results = []
         for model in (base, checked):
@@ -237,7 +238,7 @@ class TaalQwen3ModelTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_persistent_system_kv_survives_blocked_prefill(self):
-        persistent_mask = torch.zeros(9, dtype=torch.bool)
+        persistent_mask: Bool[torch.Tensor, "9"] = torch.zeros(9, dtype=torch.bool)
         persistent_mask[:2] = True
         for backend in ("eager", "sdpa"):
             config = self.config()
@@ -286,7 +287,7 @@ class TaalQwen3ModelTests(unittest.TestCase):
         model = TaalQwen3Model(
             self.config(max_persistent_kv_tokens=1)
         ).eval()
-        persistent_mask = torch.tensor([True, True] + [False] * 7)
+        persistent_mask: Bool[torch.Tensor, "9"] = torch.tensor([True, True] + [False] * 7)
         with self.assertRaisesRegex(
             ValueError,
             "max_persistent_kv_tokens=1",

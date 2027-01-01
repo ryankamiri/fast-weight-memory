@@ -1,5 +1,6 @@
 """Paired question diversity experiments on Qwen2.5."""
 from scripts import modal_mone138 as prior, modal_mone139 as vanilla
+from jaxtyping import Float, Int
 from scripts.modal_mone139 import source,volumes,base,torch,modal,json,time,Path,np
 bank=prior.p
 DIR=prior.DIR.parent/'141_mone_questions'
@@ -33,11 +34,13 @@ def update(model,mem,opt,x,i,c):
     for b in x.split(c['micro']):
         with torch.autocast(x.device.type,dtype=torch.bfloat16,enabled=False):
             z=vanilla.forward(model,mem,b,c)
-            val=F.cross_entropy(z,b[:,-1])*len(b)/len(x)
+            val: Float[torch.Tensor, ""] = F.cross_entropy(z,b[:,-1])*len(b)/len(x)
         val.backward()
         loss+=val.detach()
     norms=[torch.nn.utils.clip_grad_norm_(g['params'],float('inf'),error_if_nonfinite=True).item() for g in opt.param_groups]
-    grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(param-before).detach().abs().max().item()
     assert change>0 and math.isfinite(loss.item())
@@ -49,8 +52,8 @@ def vanilla_score(model,mem,x,c,off=False):
         z=torch.cat([vanilla.forward(model,mem,b,c,off) for b in x.split(8)])
     assert z.isfinite().all()
     y=x[:,-1]
-    pred=z.argmax(1)
-    margin=z.gather(1,y[:,None])-z.gather(1,y.view(-1,2).flip(1).reshape(-1,1))
+    pred: Int[torch.Tensor, "B"] = z.argmax(1)
+    margin: Float[torch.Tensor, "R 1"] = z.gather(1,y[:,None])-z.gather(1,y.view(-1,2).flip(1).reshape(-1,1))
     rank=(z>z.gather(1,y[:,None])).sum(1)+1
     return dict(rank=rank.tolist(),pred=pred.tolist(),target=y.tolist(),margin=margin.flatten().tolist(),nll=F.cross_entropy(z,y,reduction='none').tolist(),
         hits=(pred==y).sum().item(),both=(pred==y).view(-1,2).all(1).sum().item(),swap=(pred==y).view(-1,4).all(1).sum().item())

@@ -24,6 +24,9 @@ except ModuleNotFoundError as error:
 
 @dataclass
 class StatefulQwen3CausalLMOutput(CausalLMOutputWithPast):
+    loss: Float[torch.Tensor, ""] | None = None
+    logits: Float[torch.Tensor, "B S_logits vocab_size"] | None = None
+    hidden_states: tuple[Float[torch.Tensor, "B S D_model"], ...] | None = None
     state: QwenSessionState | None = None
 
 
@@ -89,12 +92,14 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
         hidden_states: Float[torch.Tensor, "B S D_model"],
         labels: Int[torch.Tensor, "B S"] | None,
         logits_to_keep: int,
-        loss_fn: Callable[[nn.Linear, torch.Tensor, torch.Tensor], torch.Tensor] = causal_lm_loss,
+        loss_fn: Callable[
+            [nn.Linear, Float[torch.Tensor, "N D_model"], Int[torch.Tensor, "B S"]], Float[torch.Tensor, ""]
+        ] = causal_lm_loss,
     ) -> tuple[
         Float[torch.Tensor, ""] | None,
         Float[torch.Tensor, "B S_logits vocab_size"] | None,
     ]:
-        loss = None
+        loss: Float[torch.Tensor, ""] | None = None
         if labels is not None:
             # Hidden state at t predicts label at t+1; N = B * (S - 1).
             flattened: Float[torch.Tensor, "N D_model"] = (
@@ -102,7 +107,7 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
             )
             loss = loss_fn(self.lm_head, flattened, labels)
 
-        logits = None
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None = None
         if labels is None or logits_to_keep > 0:
             # [B, S_logits, D_model] -> [B, S_logits, vocab_size]; -0 keeps all S.
             logits = self.lm_head(hidden_states[:, -logits_to_keep:, :])
@@ -136,20 +141,20 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
         flattened: Float[torch.Tensor, "N D_model"] = (
             hidden_states[:, :-1].reshape(-1, self.config.hidden_size)
         )
-        all_token_loss = None
-        terms = []
+        all_token_loss: Float[torch.Tensor, ""] | None = None
+        terms: list[Float[torch.Tensor, ""]] = []
         if labels is not None and all_token_loss_weight > 0:
             all_token_loss = causal_lm_loss(self.lm_head, flattened, labels)
             terms.append(all_token_loss_weight * all_token_loss)
-        delayed_answer_loss = causal_lm_loss(
+        delayed_answer_loss: Float[torch.Tensor, ""] = causal_lm_loss(
             self.lm_head,
             flattened,
             delayed_labels,
         )
         terms.append(delayed_answer_loss_weight * delayed_answer_loss)
-        loss = torch.stack(terms).sum()
+        loss: Float[torch.Tensor, ""] = torch.stack(terms).sum()
 
-        logits = None
+        logits: Float[torch.Tensor, "B S_logits vocab_size"] | None = None
         if logits_to_keep > 0:
             logits = self.lm_head(hidden_states[:, -logits_to_keep:, :])
         return loss, logits, all_token_loss, delayed_answer_loss
@@ -207,10 +212,10 @@ class StatefulQwen3ForCausalLM(Qwen3PreTrainedModel, ABC):
     ) -> GenerationOutput[QwenSessionState]:
         if output.logits is None or output.state is None:
             raise ValueError("Prefill must return logits and complete session state")
-        generated = []
+        generated: list[Int[torch.Tensor, "1 1"]] = []
         stop_reason = "max_new_tokens"
         for _ in range(max_new_tokens):
-            next_token = sample_token(
+            next_token: Int[torch.Tensor, "1 1"] = sample_token(
                 output.logits[:, -1, :],
                 do_sample,
                 temperature,

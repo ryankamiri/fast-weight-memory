@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int
 import torch
 
 from evaluation.taal.numerical_diagnostic import tensor_summary
@@ -99,7 +99,7 @@ class DecoderRecorder:
         self.active = False
 
     def _begin(self, module, args, kwargs):
-        ids = kwargs.get("input_ids", args[0] if args else None)
+        ids: Int[torch.Tensor, "1 S"] = kwargs.get("input_ids", args[0] if args else None)
         B, S = ids.shape
         if B != 1:
             raise ValueError("Decoder diagnostic requires B=1")
@@ -115,8 +115,10 @@ class DecoderRecorder:
                 return
 
             cache = kwargs["past_key_values"]
-            positions = kwargs["cache_position"]
+            positions: Int[torch.Tensor, "S"] = kwargs["cache_position"]
             cached_layer = cache.layers[layer]
+            keys: Int[torch.Tensor, "S_kv"]
+            persistent: Bool[torch.Tensor, "S_kv"]
             keys, persistent = cached_layer.attention_metadata(positions, cache.persistent_mask(positions))
             self.current[layer] = {
                 "vectors": {}, "controls": {name: [] for name in ("write", "forget", "momentum")},

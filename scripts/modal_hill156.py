@@ -1,5 +1,6 @@
 """Ordered S benchmark specialists, isolated development and confirmation."""
 from scripts import modal_specialists154 as h
+from jaxtyping import Float, Int
 from scripts.modal_specialists154 import s,u,g,torch,json,modal,Path,F,time
 import random,math
 NAME='taal-156-primary'
@@ -84,17 +85,21 @@ def offsets(model,cp,x,c):
             lo=max(i-start,1)
             hi=min(i-start+104,size)
             if hi<=lo:continue
-            p=torch.arange(size,device=x.device)
+            p: Int[torch.Tensor, "size"] = torch.arange(size,device=x.device)
             delta=p[lo:hi,None]-p[None,:]
             mask=(delta>=1)&(delta<=12)
-            keys=F.normalize(score[:,None,:,0].masked_fill(~mask[None],-torch.inf).softmax(-1)@cp.address[v],dim=-1)
+            keys: Float[torch.Tensor, "B C D_addr"] = F.normalize(
+                score[:, None, :, 0].masked_fill(~mask[None], -torch.inf).softmax(-1) @ cp.address[v], dim=-1
+            )
             w=score[:,lo:hi,1:]
             if c.get('local',False):
                 top=F.max_pool1d(w.transpose(1,2),17,stride=1,padding=8).transpose(1,2)
                 weights=(w-top).exp()*w.sigmoid()
             else:weights=w.softmax(1)
             weight=c['decay']**((x.size(1)-1-start-p[lo:hi])/128.)
-            shifted=F.pad(tokens,(0,0,0,7)).unfold(1,8,1).permute(0,3,1,2)[:,:,lo:hi]
+            shifted: Float[torch.Tensor, "B 8 C D_model"] = (
+                F.pad(tokens, (0, 0, 0, 7)).unfold(1, 8, 1).permute(0, 3, 1, 2)[:, :, lo:hi]
+            )
             out=out+(keys*weights*weight[None,:,None]).transpose(1,2)[:,None]@shifted
     return out
 
@@ -107,9 +112,11 @@ def copy_step(model,mem,opt,recipe,c,r):
     y=h.tensor(model,r['y'][:-1])
     vec=(addr[:,None]@mat[:,:len(y)]).squeeze(2)
     z=recipe['copy_gain']*cp.gain.detach().clamp(-2,2).exp()*(F.normalize(vec,dim=-1)@cp.vocab.T)
-    loss=F.cross_entropy(z[0],y)
+    loss: Float[torch.Tensor, ""] = F.cross_entropy(z[0],y)
     loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(cp.where.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        cp.where.parameters(), 1.0, error_if_nonfinite=True
+    )
     before=cp.where.weight.detach().clone()
     opt.step()
     return dict(loss=loss.item(),answer=loss.item(),stop=None,grad=norm.item(),delta=(cp.where.weight-before).abs().max().item(),gate=None)
@@ -144,7 +151,9 @@ def rotate_step(model,mem,opt,recipe,c,r):
         losses.append(loss.detach())
         gates.append(gate.detach())
         del st,gate,loss,logits
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     p=mem[0].copy_path.where.weight
     old=p.detach().clone()
     opt.step()

@@ -9,6 +9,7 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import UInt8
 import torch
 
 from evaluation.storage import file_sha256
@@ -134,7 +135,7 @@ class RollingCheckpointTests(unittest.TestCase):
                 reference, full_loader, full_optimizer, full_scheduler = tiny_training(config)
                 expected = train(reference, full_loader, [], full_optimizer, full_scheduler, config,
                                  torch.device("cpu"), lambda _: None, lambda: False)
-                expected_rng = torch.get_rng_state()
+                expected_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
                 reset_rng()
                 model, loader, optimizer, scheduler = tiny_training(config)
                 state = TrainingState(optimizer, scheduler, loader)

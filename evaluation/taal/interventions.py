@@ -6,6 +6,7 @@ from itertools import product
 from typing import Literal
 
 import torch
+from jaxtyping import Float, Float32
 
 from architectures.taal.qwen.state import NeuralMemoryStates
 
@@ -389,10 +390,10 @@ def memory_execution_controls(
             layer.reads_enabled = reads
 
 
-def donor_label_scores(logits: torch.Tensor, target: int, donor_target: int) -> dict:
+def donor_label_scores(logits: Float[torch.Tensor, "vocab_size"], target: int, donor_target: int) -> dict:
     if not bool(torch.isfinite(logits).all()):
         raise ValueError("Non-finite query logits in memory attribution audit")
-    log_probabilities = logits.float().log_softmax(dim=0)
+    log_probabilities: Float32[torch.Tensor, "vocab_size"] = logits.float().log_softmax(dim=0)
     return {
         "donor_target_token_id": donor_target,
         "donor_target_log_probability": float(log_probabilities[donor_target].item()),

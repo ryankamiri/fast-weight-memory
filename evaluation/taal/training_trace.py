@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from jaxtyping import Bool
 import torch
 from transformers import AutoTokenizer
 
@@ -54,7 +55,9 @@ def export_training_traces(model, config, checkpoint_directory: Path, progress) 
             recorder = TaalTraceRecorder(model, layers, len(ids))
             mask = None
             if not config.data.query_fresh_writes_enabled:
-                mask = torch.ones((1, len(ids)), dtype=torch.bool, device=model.device)
+                mask: Bool[torch.Tensor, "1 S"] = torch.ones(
+                    (1, len(ids)), dtype=torch.bool, device=model.device
+                )
                 mask[:, example["final_query_position"]:] = False
             with precision_context(model.device), recorder:
                 output = model.prefill(

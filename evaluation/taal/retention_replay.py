@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from types import MethodType
 
+from jaxtyping import Bool, Float
 import torch
 import yaml
 from transformers import AutoTokenizer
@@ -32,14 +33,32 @@ from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder, m
 POLICIES = ("normal", "no_fresh", "no_forget", "no_momentum", "frozen")
 
 
-def scalar_write(layer, position, old, gradients, new, mask, strength, *, updates_enabled=True):
+def scalar_write(
+    layer,
+    position,
+    old,
+    gradients: dict[str, Float[torch.Tensor, "B C *param"]],
+    new,
+    mask: Bool[torch.Tensor, "B C"],
+    strength: Float[torch.Tensor, "B C"],
+    *,
+    updates_enabled=True,
+):
     # Accumulate on device. Transfer only after the normal filler forward ends.
-    proposed = sum(value.double().square().sum() for value in gradients.values()).sqrt()
-    previous = sum(value.double().square().sum() for value in old.weights.values()).sqrt()
+    proposed: Float[torch.Tensor, ""] = sum(
+        value.double().square().sum() for value in gradients.values()
+    ).sqrt()
+    previous: Float[torch.Tensor, ""] = sum(
+        value.double().square().sum() for value in old.weights.values()
+    ).sqrt()
     delta = {name: new.weights[name] - old.weights[name] for name in old.weights}
-    net = sum(value.double().square().sum() for value in delta.values()).sqrt()
-    other = sum((delta[name] + gradients[name]).double().square().sum() for name in delta).sqrt()
-    dot = sum((-gradients[name].double() * delta[name].double()).sum() for name in delta)
+    net: Float[torch.Tensor, ""] = sum(value.double().square().sum() for value in delta.values()).sqrt()
+    other: Float[torch.Tensor, ""] = sum(
+        (delta[name] + gradients[name]).double().square().sum() for name in delta
+    ).sqrt()
+    dot: Float[torch.Tensor, ""] = sum(
+        (-gradients[name].double() * delta[name].double()).sum() for name in delta
+    )
     return (layer, position, updates_enabled, torch.stack((
         proposed, previous, net, other, dot, mask[0, 0].double(), strength[0, 0].double(),
     )).detach())
@@ -60,7 +79,15 @@ class FixedInputReplay:
         self.originals = {}
 
     def _wrap(self, layer, original):
-        def update(memory, state, inputs, keys, values, write_mask, controls=None):
+        def update(
+            memory,
+            state,
+            inputs: Float[torch.Tensor, "B C D"],
+            keys: Float[torch.Tensor, "B C D"],
+            values: Float[torch.Tensor, "B C D"],
+            write_mask: Bool[torch.Tensor, "B C"],
+            controls=None,
+        ):
             B, C, D = keys.shape
             if (B, C) != (1, 1):
                 raise ValueError("Replay captures exactly one session/token per update")
@@ -74,8 +101,18 @@ class FixedInputReplay:
                     memory.updates_enabled = policy != "frozen"
                     memory.forgetting_enabled = policy != "no_forget"
                     memory.momentum_enabled = policy != "no_momentum"
-                    mask = torch.zeros_like(write_mask) if policy == "no_fresh" else write_mask
-                    def record(old, gradients, new, mask, strength, *, updates_enabled=True):
+                    mask: Bool[torch.Tensor, "B C"] = (
+                        torch.zeros_like(write_mask) if policy == "no_fresh" else write_mask
+                    )
+                    def record(
+                        old,
+                        gradients: dict[str, Float[torch.Tensor, "B C *param"]],
+                        new,
+                        mask: Bool[torch.Tensor, "B C"],
+                        strength: Float[torch.Tensor, "B C"],
+                        *,
+                        updates_enabled=True,
+                    ):
                         per_token = {name: value[:, 0] for name, value in gradients.items()}
                         self.events[policy].append(scalar_write(layer, position, old, per_token, new, mask, strength,
                                                                updates_enabled=updates_enabled))
@@ -173,7 +210,7 @@ def collect(model, tokenizer, example, root, exporter, projector, settings, stor
                        "condition": condition, "context_family": example["context_family"],
                        "probe_split": example["probe_split"], **scores}
             if "distractor_token_id" in example:
-                logp = output.logits[0, -1].float().log_softmax(-1)
+                logp: Float[torch.Tensor, "vocab_size"] = output.logits[0, -1].float().log_softmax(-1)
                 outcome["distractor_log_probability"] = float(logp[example["distractor_token_id"]])
                 outcome["distractor_generated"] = scores["vocabulary_top_token_id"] == example["distractor_token_id"]
             if outcome["evaluation_id"] not in existing:
@@ -218,7 +255,7 @@ def swapped_queries(model, tokenizer, examples, root, exporter, projector, setti
                 output = model.prefill(torch.tensor([ids[end:]], device=model.device), state=query_state,
                     execution_block_size=settings["execution_block_size"], prepend_memory_tokens=False)
             scores = score_logits(output.logits[0, -1], example, tokenizer)
-            logp = output.logits[0, -1].float().log_softmax(-1)
+            logp: Float[torch.Tensor, "vocab_size"] = output.logits[0, -1].float().log_softmax(-1)
             outcome = {"evaluation_id": identity, "example_id": example["example_id"], "condition": condition,
                        "context_family": example["context_family"], "probe_split": example["probe_split"],
                        "donor_example_id": donor["example_id"], "donor_answer": donor["answer"],

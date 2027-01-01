@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 import yaml
@@ -14,9 +15,9 @@ from test_acquisition32 import fixture
 
 
 def test_selection_gradient_pushes_correct_over_competitor():
-    logits=torch.zeros(2,2,7,requires_grad=True)
-    target=torch.tensor([[2,6],[3,6]])
-    competitor=torch.tensor([3,2])
+    logits: Float[torch.Tensor, "2 2 7"] = torch.zeros(2,2,7,requires_grad=True)
+    target: Int[torch.Tensor, "2 2"] = torch.tensor([[2,6],[3,6]])
+    competitor: Int[torch.Tensor, "2"] = torch.tensor([3,2])
     total,nll,selection=objective(logits,target,competitor,1.)
     assert torch.allclose(selection,torch.tensor(2.).log())
     assert torch.allclose(nll,F.cross_entropy(logits.reshape(-1,7),target.reshape(-1)))
@@ -46,7 +47,7 @@ def test_tiny_real_model_updates_preserve_parent_and_match_nll(tmp_path):
         model.config.working_memory_size=window;model.model.config.working_memory_size=window
         params=configure_trainable_parameters(model,'taal_only')
         optimizer=build_optimizer(model,config)
-        ids=torch.tensor([r['input_ids'] for r in rows[:4]])
+        ids: Int[torch.Tensor, "B S"] = torch.tensor([r['input_ids'] for r in rows[:4]])
         model.eval()
         with torch.no_grad():
             logits=model(input_ids=ids[:,:-1],state=None,use_cache=False,logits_to_keep=2).logits

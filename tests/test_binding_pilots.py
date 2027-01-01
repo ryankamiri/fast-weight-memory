@@ -2,6 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import json
+from jaxtyping import Float, Int
 import torch
 import pytest
 from transformers import AutoTokenizer
@@ -10,8 +11,8 @@ import scripts.modal_binding_pilots as w
 
 
 def test_binding_gradient_and_gate(tmp_path):
-    z = torch.zeros(2, 4, requires_grad=True)
-    target = torch.tensor([0, 1])
+    z: Float[torch.Tensor, "2 4"] = torch.zeros(2, 4, requires_grad=True)
+    target: Int[torch.Tensor, "2"] = torch.tensor([0, 1])
     loss, nll, aux = w.objective(z, target, 1.0, 1.0)
     loss.backward()
     assert z.grad[0, 0] < 0 < z.grad[0, 1] and z.grad[1, 1] < 0 < z.grad[1, 0]

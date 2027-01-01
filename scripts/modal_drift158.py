@@ -1,4 +1,5 @@
 """Prefix sweep with identical copy read and query, first-token scores only."""
+from jaxtyping import Int
 from scripts.modal_ablate158 import prev,m,h,s,time,json,Path,modal,torch,F,DIR,ROOT
 NAME='taal-158-prefix'
 app=modal.App(NAME,include_source=False)
@@ -16,8 +17,8 @@ def sweep(model,c,tok,data,small=False):
     size=128 if small else 2048
     for k,rows in data.items():
         for r in rows:
-            x=h.tensor(model,[r['ctx']])
-            q=h.tensor(model,[r['q']])
+            x: Int[torch.Tensor, "B T"] = h.tensor(model,[r['ctx']])
+            q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
             y=model.model.embed_tokens(q)
             gate=mem[0].gate_time(F.rms_norm(y,(y.shape[-1],),eps=1e-6).mean(1)).sigmoid().item()
             mat=gate*m.offsets(model,cp,x,c)+(1-gate)*m.offsets(model,cp,x,dict(decay=1.))

@@ -1,4 +1,5 @@
 """RULER development transfer. Change copy path only."""
+from jaxtyping import Float
 import json,time,torch,modal
 from torch.nn import functional as F
 from pathlib import Path
@@ -26,13 +27,17 @@ def offsets(model,cp,x,c):
         p=torch.arange(ids.size(1),device=x.device)
         delta=p[lo:hi,None]-p[None,:]
         mask=(delta>=1)&(delta<=12)
-        keys=F.normalize(score[:,None,:,0].masked_fill(~mask[None],-torch.inf).softmax(-1)@tokens,dim=-1)
+        keys: Float[torch.Tensor, "B C D_addr"] = F.normalize(
+            score[:, None, :, 0].masked_fill(~mask[None], -torch.inf).softmax(-1) @ tokens, dim=-1
+        )
         w=score[:,lo:hi,1:]
         if c['local']:
             top=F.max_pool1d(w.transpose(1,2),17,stride=1,padding=8).transpose(1,2)
             weights=(w-top).exp()*w.sigmoid()
         else:weights=w.softmax(1)
-        shifted=F.pad(tokens,(0,0,0,7)).unfold(1,8,1).permute(0,3,1,2)[:,:,lo:hi]
+        shifted: Float[torch.Tensor, "B 8 C D_model"] = (
+            F.pad(tokens, (0, 0, 0, 7)).unfold(1, 8, 1).permute(0, 3, 1, 2)[:, :, lo:hi]
+        )
         out=out+(keys*weights).transpose(1,2)[:,None]@shifted
     return out
 
@@ -48,9 +53,11 @@ def adapt(model,mem,c,rows):
         addr=scores[:,-24:,0].softmax(1)[:,None]@tokens[:,-24:]
         vec=(addr[:,None]@mat[:,:7]).squeeze(2)
         logits=32*cp.gain.detach().clamp(-2,2).exp()*(F.normalize(vec,dim=-1)@cp.vocab.T)
-        loss=F.cross_entropy(logits.flatten(0,1),ids(r['y']).flatten())
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(logits.flatten(0,1),ids(r['y']).flatten())
         loss.backward()
-        grad=torch.nn.utils.clip_grad_norm_(cp.where.parameters(),1.,error_if_nonfinite=True)
+        grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            cp.where.parameters(), 1.0, error_if_nonfinite=True
+        )
         before=cp.where.weight.detach().clone()
         opt.step()
         steps.append([loss.item(),grad.item(),(cp.where.weight-before).abs().max().item()])

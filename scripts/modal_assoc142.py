@@ -1,6 +1,7 @@
 """Additional controlled trials with content-addressed fast weights."""
 import re
 from scripts import modal_matched142 as core
+from jaxtyping import Float, Int
 from scripts.modal_matched142 import (DIR,DATA,LIMIT,base,torch,nn,F,json,Path,modal,volumes,image,
                                      bank,panels,time,Tokenizer,math)
 NAME='taal-142-content-addressing'
@@ -35,7 +36,7 @@ class Copy(nn.Module):
         for ids in ctx.split(size,1):
             scores,tokens=self.features(model,ids)
             t=ids.shape[1]
-            i=torch.arange(t,device=ids.device)
+            i: Int[torch.Tensor, "t"] = torch.arange(t,device=ids.device)
             delta=i[:,None]-i[None,:]
             mask=(delta>=1)&(delta<=12)
             # Each token is a potential value. Read its preceding local key.
@@ -97,7 +98,7 @@ def update(model,mem,opt,b,c,i,multi):
     ce=penalty=0.
     for x in b.split(c['micro']):
         z=predict(model,mem,x,c,multi)
-        loss=F.cross_entropy(z,x[:,-1])*len(x)/len(b)
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z,x[:,-1])*len(x)/len(b)
         ce+=loss.detach().item()
         if c['contrast'] and multi:
             q=model.model.embed_tokens(x[:,2*c['segment']:-1])
@@ -106,7 +107,9 @@ def update(model,mem,opt,b,c,i,multi):
             penalty+=reg.detach().item()
             loss=loss+reg
         loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(old-p.detach()).abs().max().item()
     assert math.isfinite(change+ce+penalty) and (change>0 or i>1)
@@ -120,7 +123,7 @@ def measure(model,mem,data,c,multi,off=False):
     j=torch.arange(len(y),device=y.device)
     margin=z[j,y]-z[j,y[j^1]]
     target=z[j,y]
-    pred=z.argmax(1)
+    pred: Int[torch.Tensor, "B"] = z.argmax(1)
     hit=pred==y
     return dict(pred=pred.tolist(),target=y.tolist(),nll=F.cross_entropy(z,y,reduction='none').tolist(),
                 margin=margin.tolist(),rank=((z>target[:,None]).sum(1)+1).tolist(),hits=int(hit.sum()),

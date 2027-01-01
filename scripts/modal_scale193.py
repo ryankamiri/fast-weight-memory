@@ -1,5 +1,6 @@
 """Matched vocabulary-size decoder pilots plus direct neural alignment from a separate copy."""
 from scripts import modal_decoder191 as dec
+from jaxtyping import Float, Int
 from scripts.modal_decoder191 import prev,w,a,s,h,m,e,cap,torch,json,time,digest,Path,modal,F
 NAME='taal-193-vocabulary-alignment'
 ROOT=a.ROOT.parent/NAME
@@ -26,7 +27,7 @@ def train_decoder(model,mem,r,c,rows,vocab):
     count=2*len(rows)
     base=torch.empty(count,2,len(vocab),device=model.device)
     x=torch.empty(count,2,initial.size(1),device=model.device)
-    y=torch.empty(count,2,dtype=torch.long,device=model.device)
+    y: Int[torch.Tensor, "count 2"] = torch.empty(count,2,dtype=torch.long,device=model.device)
     j=0
     for rep,native,labels in dec.features(model,mem,r,rows,True):
         end=j+len(rep)
@@ -48,7 +49,9 @@ def train_decoder(model,mem,r,c,rows,vocab):
             loss=nll.mean()+.2*F.cross_entropy(aux[:,0],target[:,0])
             opt.zero_grad(set_to_none=True)
             loss.backward()
-            norm=torch.nn.utils.clip_grad_norm_([param],1.,error_if_nonfinite=True)
+            norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+                [param], 1.0, error_if_nonfinite=True
+            )
             opt.step()
             logs.append([float(loss.detach()),float(nll[:,0].detach().mean()),float(norm)])
             if len(logs)==1 or len(logs)%128==0:print('step',c['name'],len(logs),logs[-1],float((param.detach()-initial).norm()),flush=True)
@@ -75,7 +78,7 @@ def train_aligned(model,mem,r,c,rows,vocab):
         reconstruction=(F.normalize(rep[:,0],dim=-1)-vocab[y[:,0]]).square().sum(-1).mean()
         loss=nll.mean()+reconstruction
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         watch=mem[-1].initial[0]
         before=watch.detach().clone()
         opt.step()

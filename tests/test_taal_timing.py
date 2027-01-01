@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -57,8 +58,10 @@ class TaalTimingTests(unittest.TestCase):
                 torch.manual_seed(19)
                 reference = NeuralMemory(NeuralMemoryConfig(dim=4, chunk_size=C)).train()
                 observed = copy.deepcopy(reference)
-                reference_input = torch.randn(B, 6, 4, requires_grad=True)
-                observed_input = reference_input.detach().clone().requires_grad_(True)
+                reference_input: Float[torch.Tensor, "B 6 4"] = torch.randn(B, 6, 4, requires_grad=True)
+                observed_input: Float[torch.Tensor, "B 6 4"] = (
+                    reference_input.detach().clone().requires_grad_(True)
+                )
                 timer = TaalStageTimings(0)
                 observed.timing_observer = timer
 
@@ -87,7 +90,7 @@ class TaalTimingTests(unittest.TestCase):
     def test_first_batch_timing_preserves_outputs_and_removes_hooks(self):
         torch.manual_seed(8)
         model = Model()
-        inputs = torch.randn(1, 5, 4)
+        inputs: Float[torch.Tensor, "1 5 4"] = torch.randn(1, 5, 4)
         baseline = model(inputs)
         timer = TaalMicrobatchTimer(model, torch.device("cpu"), sequence_length=5)
         with timer:
@@ -121,7 +124,7 @@ class TaalTimingTests(unittest.TestCase):
         )
         config._attn_implementation = "sdpa"
         model = TaalQwen3ForCausalLM(config).train()
-        ids = torch.tensor([[1, 2, 3]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[1, 2, 3]])
         baseline = model.forward_bridge_memory(
             input_ids=ids,
             delayed_labels=torch.tensor([[-100, -100, 3]]),
@@ -164,7 +167,7 @@ class TaalTimingTests(unittest.TestCase):
 
     def test_multiple_forward_calls_are_aggregated_not_overwritten(self):
         model = Model()
-        inputs = torch.randn(1, 5, 4)
+        inputs: Float[torch.Tensor, "1 5 4"] = torch.randn(1, 5, 4)
         timer = TaalMicrobatchTimer(model, torch.device("cpu"), 5)
         with timer:
             model(inputs[:, :2])
@@ -181,7 +184,7 @@ class TaalTimingTests(unittest.TestCase):
         )
         config._attn_implementation = "sdpa"
         model = TaalQwen3ForCausalLM(config).eval()
-        ids = torch.tensor([[1, 2, 3, 4, 5]])
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
         expected = model.prefill(ids, execution_block_size=3)
         timings = TaalEvaluationTimings(model, torch.device("cpu"), True)
         with patch("training.taal_timing.print_taal_timing") as recorded:
@@ -208,8 +211,8 @@ class TaalTimingTests(unittest.TestCase):
         config._attn_implementation = "sdpa"
         model = TaalQwen3ForCausalLM(config).train()
         reference = copy.deepcopy(model)
-        ids = torch.tensor([[1, 2, 3]])
-        labels = torch.tensor([[-100, -100, 3]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[1, 2, 3]])
+        labels: Int[torch.Tensor, "1 3"] = torch.tensor([[-100, -100, 3]])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.json"
             sampler = TaalKernelSampler(model, torch.device("cpu"), path, warmup_calls=1, sample_calls=2)

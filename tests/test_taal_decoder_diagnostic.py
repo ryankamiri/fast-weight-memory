@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -28,7 +29,7 @@ class DecoderDiagnosticTests(unittest.TestCase):
         with torch.no_grad():
             for layer in self.model.model.layers:
                 layer.taal.residual_gate.fill_(0.1)
-        self.prompt = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
+        self.prompt: Int[torch.Tensor, "1 9"] = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
         self.forced = [20, 20, 20, 20, 20]
 
     def assert_clean(self):
@@ -209,7 +210,7 @@ class DecoderDiagnosticTests(unittest.TestCase):
             memory_conv_kernel_size=4, memory_chunk_size=1, num_persistent_tokens=8)
         config._attn_implementation = "sdpa"
         model = TaalQwen3ForCausalLM(config).bfloat16().eval()
-        prompt = torch.randint(0, 32, (1, 35))
+        prompt: Int[torch.Tensor, "1 35"] = torch.randint(0, 32, (1, 35))
         with tempfile.TemporaryDirectory() as directory:
             recorder = DecoderRecorder(model, Path(directory) / "decoder", [1, 2, 3], 31, [35])
             with recorder:

@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import torch
 import torch.nn.functional as F
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int
 
 from training.engine import precision_context
 from evaluation.shared.benchmarks import exact_match
@@ -48,7 +48,7 @@ class AnswerLoss:
 def answer_loss(logits: Float[torch.Tensor, "T V"], labels: Int[torch.Tensor, "T"]) -> AnswerLoss:
     if len(labels) < 2 or logits.shape[0] != len(labels):
         raise ValueError("Expected label tokens followed by one EOS target")
-    losses = F.cross_entropy(logits.float(), labels, reduction="none")
+    losses: Float[torch.Tensor, "T"] = F.cross_entropy(logits.float(), labels, reduction="none")
     if not torch.isfinite(losses).all():
         raise ValueError("Non-finite answer loss")
     return AnswerLoss(float(losses[:-1].mean()), float(losses[-1]),
@@ -57,17 +57,17 @@ def answer_loss(logits: Float[torch.Tensor, "T V"], labels: Int[torch.Tensor, "T
 
 def score_answer(model, row):
     device = next(model.parameters()).device
-    ids = torch.tensor([row["input_ids"]], device=device)
+    ids: Int[torch.Tensor, "1 S"] = torch.tensor([row["input_ids"]], device=device)
     prompt_length = len(row["prompt_input_ids"])
-    labels = ids[0, prompt_length:]
+    labels: Int[torch.Tensor, "T"] = ids[0, prompt_length:]
     model.eval()
     with torch.inference_mode(), precision_context(device, getattr(model.config, "execution_precision", "bf16")):
         output = model(ids, use_cache=False, logits_to_keep=len(labels) + 1)
         # Position P-1 predicts the first label; the final EOS input predicts nothing scored.
-        logits = output.logits[0, :-1]
+        logits: Float[torch.Tensor, "T V"] = output.logits[0, :-1]
         loss = answer_loss(logits, labels)
-        predicted_ids = logits.argmax(dim=-1)
-        correct = predicted_ids == labels
+        predicted_ids: Int[torch.Tensor, "T"] = logits.argmax(dim=-1)
+        correct: Bool[torch.Tensor, "T"] = predicted_ids == labels
         # Later label positions receive the correct preceding tokens. This is
         # teacher-forced answer scoring, distinct from cached greedy generation.
         return {
@@ -80,15 +80,22 @@ def score_answer(model, row):
         }
 
 
-def compare_logits(training_logits, decoding_logits, labels, training_loss):
+def compare_logits(
+    training_logits: Float[torch.Tensor, "T V"],
+    decoding_logits: Float[torch.Tensor, "T V"],
+    labels: Int[torch.Tensor, "T"],
+    training_loss,
+):
     training_logits = training_logits.float()
     decoding_logits = decoding_logits.float()
     if not torch.isfinite(training_logits).all() or not torch.isfinite(decoding_logits).all():
         raise ValueError("Non-finite parity logits")
-    difference = (training_logits - decoding_logits).abs()
+    difference: Float[torch.Tensor, "T V"] = (training_logits - decoding_logits).abs()
     train = answer_loss(training_logits, labels)
     decode = answer_loss(decoding_logits, labels)
-    tv = (training_logits.softmax(-1) - decoding_logits.softmax(-1)).abs().sum(-1) / 2
+    tv: Float[torch.Tensor, "T"] = (training_logits.softmax(-1) - decoding_logits.softmax(-1)).abs().sum(
+        -1
+    ) / 2
     same_argmax = bool(torch.equal(training_logits.argmax(-1), decoding_logits.argmax(-1)))
     metrics = {
         "max_abs_logit_difference": float(difference.max()),
@@ -116,10 +123,10 @@ def compare_logits(training_logits, decoding_logits, labels, training_loss):
 
 def path_parity(model, row):
     device = next(model.parameters()).device
-    ids = torch.tensor([row["input_ids"]], device=device)
-    labels = torch.tensor([row["labels"]], device=device)
+    ids: Int[torch.Tensor, "1 S"] = torch.tensor([row["input_ids"]], device=device)
+    labels: Int[torch.Tensor, "1 S"] = torch.tensor([row["labels"]], device=device)
     prompt_length = len(row["prompt_input_ids"])
-    answer = ids[0, prompt_length:]
+    answer: Int[torch.Tensor, "T"] = ids[0, prompt_length:]
     was_training = model.training
     try:
         model.train()
@@ -127,13 +134,13 @@ def path_parity(model, row):
         # No optimizer step or backward is performed in this read-only diagnostic.
         with torch.enable_grad(), precision_context(device, getattr(model.config, "execution_precision", "bf16")):
             output = model(ids, labels=labels, use_cache=False, logits_to_keep=len(answer) + 1)
-            training_logits = output.logits[0, :-1].detach().float().clone()
+            training_logits: Float[torch.Tensor, "T V"] = output.logits[0, :-1].detach().float().clone()
             training_loss = float(output.loss.detach())
         del output
         model.eval()
         with torch.inference_mode(), precision_context(device, getattr(model.config, "execution_precision", "bf16")):
             output = model.prefill(ids[:, :prompt_length])
-            decoding_logits = [output.logits[0, -1].float()]
+            decoding_logits: list[Float[torch.Tensor, "V"]] = [output.logits[0, -1].float()]
             for token in answer[:-1]:
                 output = model(token.reshape(1, 1), state=output.state, use_cache=True,
                                logits_to_keep=1, prepend_memory_tokens=False)

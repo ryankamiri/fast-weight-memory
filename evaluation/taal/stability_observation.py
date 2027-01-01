@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import json
 from pathlib import Path
 
+from jaxtyping import Float
 import torch
 
 
@@ -24,15 +25,17 @@ class ReadRoundingRecorder:
 
     def adapter_hook(self, index):
         def hook(module, args, kwargs, output):
-            incoming = args[0] if args else kwargs["hidden_states"]
+            incoming: Float[torch.Tensor, "B S D_model"] = args[0] if args else kwargs["hidden_states"]
             scale = (
                 kwargs.get("memory_read_scale", 1.0) if module.reads_enabled else 0.0
             )
-            nominal = scale * module.residual_gate.tanh() * self.corrections.pop(index)
+            nominal: Float[torch.Tensor, "B S D_model"] = (
+                scale * module.residual_gate.tanh() * self.corrections.pop(index)
+            )
             incoming = incoming[:, -1].detach()
-            actual = output[0][:, -1].detach().double() - incoming.double()
+            actual: Float[torch.Tensor, "B D_model"] = output[0][:, -1].detach().double() - incoming.double()
             nominal = nominal[:, -1].double()
-            packed = torch.stack(
+            packed: Float[torch.Tensor, "N_metrics"] = torch.stack(
                 [
                     incoming.double().norm(),
                     nominal.norm(),

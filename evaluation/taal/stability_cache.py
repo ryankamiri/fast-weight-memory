@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+from jaxtyping import Bool, Float, Int
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
 
@@ -15,16 +16,16 @@ from evaluation.taal.longmemeval_numerics import write_report
 from evaluation.taal.numerical_diagnostic import compare_tensors
 
 
-def band_mask(S, window, device, dtype):
-    positions = torch.arange(S, device=device)
-    distance = positions[:, None] - positions[None, :]
-    allowed = (distance >= 0) & (distance < window)
-    mask = torch.zeros(S, S, device=device, dtype=dtype)
+def band_mask(S, window, device, dtype) -> Float[torch.Tensor, "1 1 S S"]:
+    positions: Int[torch.Tensor, "S"] = torch.arange(S, device=device)
+    distance: Int[torch.Tensor, "S S"] = positions[:, None] - positions[None, :]
+    allowed: Bool[torch.Tensor, "S S"] = (distance >= 0) & (distance < window)
+    mask: Float[torch.Tensor, "S S"] = torch.zeros(S, S, device=device, dtype=dtype)
     return mask.masked_fill(~allowed, torch.finfo(dtype).min)[None, None]
 
 
 def bypass_memory(adapter):
-    def forward(hidden_states, memory_state=None, **kwargs):
+    def forward(hidden_states: Float[torch.Tensor, "B S D_model"], memory_state=None, **kwargs):
         if memory_state is None:
             memory_state = adapter.neural_memory.initial_state(hidden_states.shape[0])
         return hidden_states, memory_state
@@ -33,7 +34,7 @@ def bypass_memory(adapter):
 
 
 @torch.inference_mode()
-def compare_cache(model, ids, block_sizes=(1, 32)):
+def compare_cache(model, ids: Int[torch.Tensor, "B S"], block_sizes=(1, 32)):
     settings = Qwen3Config.from_dict(model.config.to_dict())
     settings._attn_implementation = "sdpa"
     reference = (
@@ -48,7 +49,7 @@ def compare_cache(model, ids, block_sizes=(1, 32)):
     }
     reference.load_state_dict(host_weights, strict=True)
     _, S = ids.shape
-    mask = band_mask(
+    mask: Float[torch.Tensor, "1 1 S S"] = band_mask(
         S, model.config.working_memory_size, ids.device, next(model.parameters()).dtype
     )
     expected = reference(
@@ -59,13 +60,15 @@ def compare_cache(model, ids, block_sizes=(1, 32)):
         output_hidden_states=True,
         logits_to_keep=min(S, 128),
     )
-    expected_hidden = [value.cpu() for value in expected.hidden_states]
-    expected_logits = expected.logits.cpu()
+    expected_hidden: list[Float[torch.Tensor, "B S D_model"]] = [
+        value.cpu() for value in expected.hidden_states
+    ]
+    expected_logits: Float[torch.Tensor, "B S_logits vocab_size"] = expected.logits.cpu()
     del expected, reference, mask
     results = {}
     for size in block_sizes:
-        hidden = [[] for _ in expected_hidden]
-        logits = []
+        hidden: list[list[Float[torch.Tensor, "B C D_model"]]] = [[] for _ in expected_hidden]
+        logits: list[Float[torch.Tensor, "B C vocab_size"]] = []
         state = None
         with ExitStack() as stack:
             for layer in model.model.layers:
@@ -86,12 +89,14 @@ def compare_cache(model, ids, block_sizes=(1, 32)):
                     hidden[index].append(value.cpu())
                 if start + size > S - 128:
                     logits.append(output.logits.cpu())
-        actual_logits = torch.cat(logits, dim=1)[:, -min(S, 128) :]
+        actual_logits: Float[torch.Tensor, "B S_logits vocab_size"] = torch.cat(logits, dim=1)[
+            :, -min(S, 128) :
+        ]
         layers = []
         for index, (pieces, target) in enumerate(zip(hidden, expected_hidden)):
-            actual = torch.cat(pieces, dim=1)
-            delta = (actual.double() - target.double()).norm(dim=-1)
-            relative = delta / target.double().norm(dim=-1).clamp_min(1e-12)
+            actual: Float[torch.Tensor, "B S D_model"] = torch.cat(pieces, dim=1)
+            delta: Float[torch.Tensor, "B S"] = (actual.double() - target.double()).norm(dim=-1)
+            relative: Float[torch.Tensor, "B S"] = delta / target.double().norm(dim=-1).clamp_min(1e-12)
             threshold = 0.05 if actual.dtype == torch.bfloat16 else 0.001
             bad = (relative > threshold).nonzero()
             layers.append(
@@ -143,7 +148,7 @@ def run_cache(checkpoint, source_run, output, device):
             .eval()
         )
         for length in (256, len(tokens)):
-            ids = torch.tensor([tokens[:length]], dtype=torch.long, device=device)
+            ids: Int[torch.Tensor, "1 S"] = torch.tensor([tokens[:length]], dtype=torch.long, device=device)
             result = compare_cache(model, ids)
             write_report(output / f"{mode}-{length}.json", result)
         del model

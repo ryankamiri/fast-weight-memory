@@ -1,6 +1,7 @@
 """Follow-up on the ten-parameter stop control. Vary target length and remove EOS gradients."""
 import re
 from scripts import modal_arch166 as a, modal_paths166 as p, modal_sweep166 as b
+from jaxtyping import Float
 from scripts.modal_paths166 import DIR,w,s,h,m,u,digest,time,torch,F,modal,Path,json
 NAME='taal-166-format'
 ROOT=w.ROOT.parent/NAME
@@ -48,7 +49,9 @@ def fit(model, c, data, p, commit):
         values=F.cross_entropy(z[0],y[0],reduction='none')
         loss=values[:-1].mean()
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         watched=mem[0].copy_path.where.weight
         old=watched.detach().clone()
         opt.step()

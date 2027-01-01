@@ -1,7 +1,7 @@
 import unittest
 
 import torch
-from jaxtyping import TypeCheckError
+from jaxtyping import Bool, Float, Int, TypeCheckError
 from transformers import Qwen3Config
 from transformers.cache_utils import DynamicCache
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3RotaryEmbedding
@@ -19,7 +19,7 @@ class AttentionTests(unittest.TestCase):
         self.config._attn_implementation = "eager"
         self.base = Qwen3Attention(self.config, 0).eval()
         self.rope = Qwen3RotaryEmbedding(self.config)
-        self.x = torch.randn(2, 9, 32)
+        self.x: Float[torch.Tensor, "2 9 32"] = torch.randn(2, 9, 32)
 
     def wrapped(self):
         wrapped = TTCDQwen3Attention(
@@ -32,7 +32,7 @@ class AttentionTests(unittest.TestCase):
         return self.rope(x, torch.arange(start, start + x.shape[1])[None])
 
     def masks(self, start=0, end=9, teacher=5, student=3):
-        distance = torch.arange(start, end)[:, None] - torch.arange(end)[None, :]
+        distance: Int[torch.Tensor, "S S_kv"] = torch.arange(start, end)[:, None] - torch.arange(end)[None, :]
         return tuple(((distance >= 0) & (distance < window))[None, None]
                      for window in (teacher, student))
 
@@ -43,7 +43,9 @@ class AttentionTests(unittest.TestCase):
 
     def reference(self, x, window, padding=None):
         # Independent explicit additive mask, exercised through original eager GQA.
-        mask = torch.full((x.shape[0], 1, x.shape[1], x.shape[1]), float("-inf"))
+        mask: Float[torch.Tensor, "B 1 S S"] = torch.full(
+            (x.shape[0], 1, x.shape[1], x.shape[1]), float("-inf")
+        )
         for i in range(x.shape[1]):
             mask[:, :, i, max(0, i - window + 1):i + 1] = 0
         if padding is not None:
@@ -54,7 +56,7 @@ class AttentionTests(unittest.TestCase):
         wrapped = TTCDQwen3Attention(self.config, 0).eval()
         wrapped.load_state_dict(self.base.state_dict())
         self.assertEqual(set(wrapped.state_dict()), set(self.base.state_dict()))
-        mask = torch.ones(9, 9).tril().log()[None, None]
+        mask: Float[torch.Tensor, "1 1 9 9"] = torch.ones(9, 9).tril().log()[None, None]
         expected = self.base(self.x, self.embeddings(self.x), mask)
         actual = wrapped(self.x, self.embeddings(self.x), mask)
         for a, b in zip(actual, expected):
@@ -79,7 +81,7 @@ class AttentionTests(unittest.TestCase):
         torch.testing.assert_close(teacher, student, rtol=0, atol=0)
 
     def test_padding_and_4d_masks(self):
-        padding = torch.ones(2, 9, dtype=torch.bool)
+        padding: Bool[torch.Tensor, "2 9"] = torch.ones(2, 9, dtype=torch.bool)
         padding[0, 2] = False
         expected = self.reference(self.x, 5, padding)
         masks = tuple(mask & padding[:, None, None, :] for mask in self.masks())

@@ -1,5 +1,6 @@
 """Controlled, trainable projections with frozen study 189 base weights."""
 from scripts import modal_objective195 as first
+from jaxtyping import Float, Int
 from scripts.modal_objective195 import dec,prev,w,a,s,h,m,torch,json,time,digest,Path,modal,F
 from unittest.mock import patch
 NAME='taal-196-token-identity'
@@ -16,79 +17,130 @@ def check(c):
     assert c['ref']==c['parent']['ref'] and c['name']=='identity-'+c['arm'] and len(c['pilot'])==64
 
 class Adapter(torch.nn.Module):
-    def __init__(self,vocab,width,arm):
+    code: Float[torch.Tensor, "vocab_size d_m"]
+
+    def __init__(self, vocab: Float[torch.Tensor, "vocab_size D_model"], width, arm):
         super().__init__()
         self.arm=arm
-        self.value=torch.nn.Parameter(torch.eye(width,device=vocab.device))
+        self.value: Float[torch.Tensor, "d_m d_m"] = torch.nn.Parameter(torch.eye(width,device=vocab.device))
         if arm in ('token','blend','both'):
-            self.embed=torch.nn.Parameter(torch.eye(vocab.size(1),device=vocab.device))
+            self.embed: Float[torch.Tensor, "D_model D_model"] = torch.nn.Parameter(
+                torch.eye(vocab.size(1), device=vocab.device)
+            )
         if arm in ('address','both'):
             gen=torch.Generator().manual_seed(196)
             self.register_buffer('code',F.normalize(torch.randn(len(vocab),width,generator=gen),dim=-1).to(vocab.device),persistent=False)
             self.where=torch.nn.Linear(vocab.size(1),1,bias=False,device=vocab.device)
             torch.nn.init.zeros_(self.where.weight)
-            self.proj=torch.nn.Parameter(torch.eye(width,device=vocab.device))
+            self.proj: Float[torch.Tensor, "d_m d_m"] = torch.nn.Parameter(
+                torch.eye(width, device=vocab.device)
+            )
 
-    def address(self,tokens,vocab):
+    def address(
+        self, tokens: Int[torch.Tensor, "B S"], vocab: Float[torch.Tensor, "vocab_size D_model"]
+    ) -> Float[torch.Tensor, "B 1 S d_m"] | None:
         if not hasattr(self,'code'):return None
         # Causal soft selection among preceding tokens, with a shared score for passage and question.
-        raw=self.code[tokens]
-        scores=self.where(vocab[tokens]).squeeze(-1)*10
-        weights=F.pad(scores,(12,0),value=-100.).unfold(1,12,1)[:,:-1].softmax(-1)
-        pool=(F.pad(raw,(0,0,12,0)).unfold(1,12,1)[:,:-1]*weights.unsqueeze(2)).sum(-1)
+        raw: Float[torch.Tensor, "B S d_m"] = self.code[tokens]
+        scores: Float[torch.Tensor, "B S"] = self.where(vocab[tokens]).squeeze(-1)*10
+        weights: Float[torch.Tensor, "B S w"] = (
+            F.pad(scores, (12, 0), value=-100.0).unfold(1, 12, 1)[:, :-1].softmax(-1)
+        )
+        pool: Float[torch.Tensor, "B S d_m"] = (
+            F.pad(raw, (0, 0, 12, 0)).unfold(1, 12, 1)[:, :-1] * weights.unsqueeze(2)
+        ).sum(-1)
         return F.normalize(pool@self.proj,dim=-1)[:,None]
 
-def forward(model,mem,r,adapter,batch,empty=False):
-    vocab=mem[0].copy_path.vocab
-    x=h.tensor(model,[b['ctx'] for b in batch])
-    key=adapter.address(x,vocab)
-    emb=mem[0].split(vocab[x]@adapter.embed) if hasattr(adapter,'embed') else None
+# B passages yield R question rows. The local address broadcasts across H heads.
+def forward(
+    model, mem, r, adapter, batch, empty=False
+) -> tuple[
+    Float[torch.Tensor, "R S_target H*d_m"],
+    Float[torch.Tensor, "R S_target vocab_size"],
+    Int[torch.Tensor, "R S_target"],
+]:
+    vocab: Float[torch.Tensor, "vocab_size D_model"] = mem[0].copy_path.vocab
+    x: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx'] for b in batch])
+    key: Float[torch.Tensor, "B 1 T d_m"] | None = adapter.address(x,vocab)
+    emb: Float[torch.Tensor, "B H T d_m"] | None = (
+        mem[0].split(vocab[x] @ adapter.embed) if hasattr(adapter, "embed") else None
+    )
     original=a.update
-    def update(weights,mu,k,v,eta,beta,loss):
+    def update(
+        weights,
+        mu,
+        k: Float[torch.Tensor, "B H C d_m"],
+        v: Float[torch.Tensor, "B H C d_m"],
+        eta: Float[torch.Tensor, "B H C 1"],
+        beta: Float[torch.Tensor, "B H 1 1"],
+        loss,
+    ):
         if key is not None:k=F.normalize(k+.15*key,dim=-1)
         if emb is not None:
-            val=F.normalize(emb,dim=-1)*v.norm(dim=-1,keepdim=True).detach()
+            val: Float[torch.Tensor, "B H C d_m"] = (
+                F.normalize(emb, dim=-1) * v.norm(dim=-1, keepdim=True).detach()
+            )
             v=val if adapter.arm=='token' else v+.15*val
         return original(weights,mu,k,v@adapter.value,eta,beta,loss)
     with patch.object(a,'update',update):
         state=w.write(model,mem,r,batch)
+    q: Int[torch.Tensor, "R S_query"]
+    y: Int[torch.Tensor, "R S_target"]
     q,y=state[2:4]
     orig=type(mem[0]).address
-    def predict(prior):
-        addr=adapter.address(torch.cat([q,prior],1),vocab)
-        def address(layer,z,i):
-            t=orig(layer,z,i)
+    def predict(
+        prior: Int[torch.Tensor, "R S_prefix"],
+    ) -> tuple[Float[torch.Tensor, "R S_logits H*d_m"], Float[torch.Tensor, "R S_logits vocab_size"]]:
+        addr: Float[torch.Tensor, "R 1 S d_m"] | None = adapter.address(torch.cat([q,prior],1),vocab)
+        def address(layer, z: Float[torch.Tensor, "R S D_proj"], i) -> Float[torch.Tensor, "R H S d_m"]:
+            t: Float[torch.Tensor, "R H S d_m"] = orig(layer,z,i)
             return t if addr is None else F.normalize(t+.15*addr,dim=-1)
         with patch.object(type(mem[0]),'address',address):
+            logits: Float[torch.Tensor, "R S_logits vocab_size"]
+            aux: Float[torch.Tensor, "R S_logits vocab_size"]
+            rep: Float[torch.Tensor, "R S_logits H*d_m"]
             logits,aux,_,rep=w.predict(model,mem,r,state,prior)
         return rep,logits-aux
+    rep: Float[torch.Tensor, "R S_target H*d_m"]
+    base: Float[torch.Tensor, "R S_target vocab_size"]
     rep,base=predict(y[:,:-1])
     if empty:
+        xx: Float[torch.Tensor, "R 1 H*d_m"]
+        zz: Float[torch.Tensor, "R 1 vocab_size"]
         xx,zz=predict(q[:,:0])
         rep=torch.cat([xx,rep[:,1:]],1)
         base=torch.cat([zz,base[:,1:]],1)
     return rep,base,y
 
-def train(model,mem,r,adapter,head,opt,stream,obj):
-    vocab=mem[0].copy_path.vocab
+def train(model, mem, r, adapter, head: Float[torch.Tensor, "D_model H*d_m"], opt, stream, obj):
+    vocab: Float[torch.Tensor, "vocab_size D_model"] = mem[0].copy_path.vocab
     logs=[]
     for i,batch in enumerate(stream):
         opt.zero_grad(set_to_none=True)
+        x: Float[torch.Tensor, "R S_target H*d_m"]
+        z: Float[torch.Tensor, "R S_target vocab_size"]
+        y: Int[torch.Tensor, "R S_target"]
         x,z,y=forward(model,mem,r,adapter,batch)
-        rep=F.normalize(F.linear(x,head),dim=-1)
-        aux=32*(rep@vocab.T)
-        nll=F.cross_entropy((z+aux).flatten(0,1),y.flatten(),reduction='none').view_as(y)
-        loss=.5*nll[:,0].mean()+.2*F.cross_entropy(aux[:,0],y[:,0])
+        rep: Float[torch.Tensor, "R S_target D_model"] = F.normalize(F.linear(x,head),dim=-1)
+        aux: Float[torch.Tensor, "R S_target vocab_size"] = 32*(rep@vocab.T)
+        nll: Float[torch.Tensor, "R S_target"] = F.cross_entropy(
+            (z + aux).flatten(0, 1), y.flatten(), reduction="none"
+        ).view_as(y)
+        loss: Float[torch.Tensor, ""] = .5*nll[:,0].mean()+.2*F.cross_entropy(aux[:,0],y[:,0])
         if 'split' not in obj:loss=loss+.5*nll[:,1].mean()
-        err=rep[:,0]-vocab[y[:,0]]
+        err: Float[torch.Tensor, "R D_model"] = rep[:,0]-vocab[y[:,0]]
         if obj=='reconstruct':loss=loss+err.square().sum(-1).mean()
         if 'edit' in obj:
             n=len(batch[0]['rows'])
-            dif=err.view(-1,2,n,err.size(-1)).diff(dim=1)
+            dif: Float[torch.Tensor, "N_pairs 1 N_questions D_model"] = err.view(-1, 2, n, err.size(-1)).diff(
+                dim=1
+            )
             loss=loss+2*dif.square().sum(-1).mean()
         loss.backward()
         assert all(t.grad is not None for t in adapter.parameters())
-        norm=torch.nn.utils.clip_grad_norm_([head,*adapter.parameters()],1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            [head, *adapter.parameters()], 1.0, error_if_nonfinite=True
+        )
         opt.step()
         logs.append([float(loss.detach()),float(norm)])
         if i==0 or (i+1)%32==0:print('step',i+1,logs[-1],flush=True)

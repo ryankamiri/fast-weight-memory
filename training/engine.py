@@ -9,6 +9,7 @@ import time
 from typing import Callable
 
 import torch
+from jaxtyping import Float, Float32, Int, UInt8
 
 from data.retrieval import RetrievalDataset
 from utils.precision import precision_context
@@ -73,11 +74,11 @@ class Accumulation:
     def add(self, output, batch, input_tokens):
         all_count = prediction_count(batch["labels"]) if "labels" in batch else 0
         delayed_count = prediction_count(batch["delayed_labels"]) if "delayed_labels" in batch else 0
-        all_loss = getattr(output, "all_token_loss", None)
-        answer_eos_loss = getattr(output, "answer_eos_loss", None)
+        all_loss: Float[torch.Tensor, ""] | None = getattr(output, "all_token_loss", None)
+        answer_eos_loss: Float[torch.Tensor, ""] | None = getattr(output, "answer_eos_loss", None)
         if answer_eos_loss is not None:
             all_loss = answer_eos_loss
-        delayed_loss = getattr(output, "delayed_answer_loss", None)
+        delayed_loss: Float[torch.Tensor, ""] | None = getattr(output, "delayed_answer_loss", None)
         # Small trainer test doubles expose only the historical scalar loss.
         if all_count and all_loss is None and delayed_count == 0:
             all_loss = output.loss
@@ -88,7 +89,7 @@ class Accumulation:
         self.batches += 1
         B = batch["input_ids"].shape[0]
         self.examples += B
-        prompt_loss = getattr(output, "prompt_loss", None)
+        prompt_loss: Float[torch.Tensor, ""] | None = getattr(output, "prompt_loss", None)
         if prompt_loss is not None:
             self.prompt_loss_sum += prompt_loss.detach().item() * B
             self.prompt_examples += B
@@ -154,12 +155,19 @@ class CandidateScores:
     reciprocal_rank_sum: float = 0.0
     count: int = 0
 
-    def add(self, logits, candidates, targets):
+    def add(
+        self,
+        logits: Float[torch.Tensor, "B vocab_size"],
+        candidates: Int[torch.Tensor, "B K"],
+        targets: Int[torch.Tensor, "B"],
+    ) -> None:
         logits = logits.float()
-        candidate_scores = logits.gather(1, candidates)
-        choices = candidates.gather(1, candidate_scores.argmax(dim=1, keepdim=True)).squeeze(1)
-        target_scores = logits.gather(1, targets[:, None]).squeeze(1)
-        ranks = (logits > target_scores[:, None]).sum(dim=1) + 1
+        candidate_scores: Float32[torch.Tensor, "B K"] = logits.gather(1, candidates)
+        choices: Int[torch.Tensor, "B"] = candidates.gather(
+            1, candidate_scores.argmax(dim=1, keepdim=True)
+        ).squeeze(1)
+        target_scores: Float32[torch.Tensor, "B"] = logits.gather(1, targets[:, None]).squeeze(1)
+        ranks: Int[torch.Tensor, "B"] = (logits > target_scores[:, None]).sum(dim=1) + 1
         self.correct += int((choices == targets).sum().item())
         self.vocabulary_correct += int((logits.argmax(dim=1) == targets).sum().item())
         self.target_log_probability_sum += float(
@@ -183,7 +191,7 @@ def perplexity(loss: float) -> float:
     return math.exp(loss) if loss < 700 else math.inf
 
 
-def prediction_count(labels: torch.Tensor) -> int:
+def prediction_count(labels: Int[torch.Tensor, "B S"]) -> int:
     # HF shifts the labels internally; position zero is never a prediction target.
     return int((labels[:, 1:] != -100).sum().item())
 
@@ -284,9 +292,9 @@ def _validate_pass(
             input_tokens = int(batch["sequence_lengths"].sum()) if "sequence_lengths" in batch else B * S
             totals.add(output, batch, input_tokens)
             if "candidate_token_ids" in batch:
-                answer_logits = output.logits[:, -2, :]
-                candidates = batch["candidate_token_ids"]
-                targets = batch["target_token_ids"]
+                answer_logits: Float[torch.Tensor, "B vocab_size"] = output.logits[:, -2, :]
+                candidates: Int[torch.Tensor, "B K"] = batch["candidate_token_ids"]
+                targets: Int[torch.Tensor, "B"] = batch["target_token_ids"]
                 candidate_groups["all"].add(answer_logits, candidates, targets)
                 for index, (condition, variant) in enumerate(zip(
                     batch["conditions"], batch["query_variants"],
@@ -461,7 +469,7 @@ def train_loop(
 
         if boundary is not None:
             # Worker seeds are unused with num_workers=0; iterator recreation must not advance RNG.
-            loader_rng = train_loader.generator.get_state()
+            loader_rng: UInt8[torch.Tensor, "N_rng"] = train_loader.generator.get_state()
             batches = iter(train_loader)
             train_loader.generator.set_state(loader_rng)
         else:
@@ -508,7 +516,7 @@ def train_loop(
             ):
                 with precision_context(device, getattr(getattr(model, "config", None), "execution_precision", "bf16")):
                     output = forward_batch(model, batch, config.loss)
-                    loss = output.loss
+                    loss: Float[torch.Tensor, ""] = output.loss
                     if isinstance(config.loss, CausalLMLossConfig):
                         loss = config.loss.all_tokens_weight * loss
             if timer is not None:

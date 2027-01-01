@@ -1,4 +1,5 @@
 """QA1 synthetic history adaptation, with a fixed decay ablation."""
+from jaxtyping import Float
 import json,time,torch,modal
 from pathlib import Path
 from torch.nn import functional as F
@@ -26,10 +27,14 @@ def offsets(model,cp,x,c):
         p=torch.arange(ids.size(1),device=x.device)
         delta=p[lo:hi,None]-p[None,:]
         mask=(delta>=1)&(delta<=12)
-        keys=F.normalize(score[:,None,:,0].masked_fill(~mask[None],-torch.inf).softmax(-1)@tokens,dim=-1)
+        keys: Float[torch.Tensor, "B C D_addr"] = F.normalize(
+            score[:, None, :, 0].masked_fill(~mask[None], -torch.inf).softmax(-1) @ tokens, dim=-1
+        )
         w=score[:,lo:hi,1:].softmax(1)
         weight=c['decay']**((x.size(1)-1-start-p[lo:hi])/128.)
-        shifted=F.pad(tokens,(0,0,0,7)).unfold(1,8,1).permute(0,3,1,2)[:,:,lo:hi]
+        shifted: Float[torch.Tensor, "B 8 C D_model"] = (
+            F.pad(tokens, (0, 0, 0, 7)).unfold(1, 8, 1).permute(0, 3, 1, 2)[:, :, lo:hi]
+        )
         out=out+(keys*w*weight[None,:,None]).transpose(1,2)[:,None]@shifted
     return out
 
@@ -54,9 +59,11 @@ def adapt(model,mem,opt,recipe,c,loc,numbers):
         opt.zero_grad(set_to_none=True)
         st=state(model,mem,recipe,c,x,len(q))
         z=s.read(model,mem,recipe,st,q,y[:,:-1],y.size(1))
-        loss=F.cross_entropy(z.flatten(0,1),y.flatten())
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z.flatten(0,1),y.flatten())
         loss.backward()
-        grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         p=mem[0].copy_path.where.weight
         before=p.detach().clone()
         opt.step()

@@ -2,6 +2,7 @@
 import math
 import unittest
 
+from jaxtyping import Float
 import torch
 
 
@@ -14,9 +15,9 @@ def diagnostic_alignment(old, new, gradient, dtype):
 
 class TraceAlignmentPrecisionTests(unittest.TestCase):
     def test_float64_can_resolve_dot_reduction_cancellation_without_changing_state(self):
-        old = torch.zeros(3, requires_grad=True)
-        new = torch.tensor([1e8, 1.0, -1e8], requires_grad=True)
-        gradient = torch.ones(3, requires_grad=True)
+        old: Float[torch.Tensor, "3"] = torch.zeros(3, requires_grad=True)
+        new: Float[torch.Tensor, "3"] = torch.tensor([1e8, 1.0, -1e8], requires_grad=True)
+        gradient: Float[torch.Tensor, "3"] = torch.ones(3, requires_grad=True)
         originals = [value.detach().clone() for value in (old, new, gradient)]
         fp32 = diagnostic_alignment(old, new, gradient, torch.float32)
         fp64 = diagnostic_alignment(old, new, gradient, torch.float64)
@@ -29,15 +30,15 @@ class TraceAlignmentPrecisionTests(unittest.TestCase):
             self.assertIsNone(value.grad)
 
     def test_higher_precision_cannot_recover_already_quantized_weight_updates(self):
-        old = torch.tensor([1e8, 0.0])
-        new = torch.tensor([1e8 + 1.0, 1.0])
+        old: Float[torch.Tensor, "2"] = torch.tensor([1e8, 0.0])
+        new: Float[torch.Tensor, "2"] = torch.tensor([1e8 + 1.0, 1.0])
         self.assertEqual((new.double() - old.double()).tolist(), [0.0, 1.0])
         # The lost first-coordinate update never reached the stored FP32 tensor.
         self.assertNotEqual((new.double() - old.double()).tolist(), [1.0, 1.0])
 
     def test_matching_norms_do_not_imply_matching_alignment(self):
-        old = torch.zeros(2, dtype=torch.float64)
-        new = torch.tensor([1.0, 0.0], dtype=torch.float64)
+        old: Float[torch.Tensor, "2"] = torch.zeros(2, dtype=torch.float64)
+        new: Float[torch.Tensor, "2"] = torch.tensor([1.0, 0.0], dtype=torch.float64)
         cosines = (0.015637719944230393, 0.015384960035220155)
         gradients = [torch.tensor([-c, math.sqrt(1 - c * c)], dtype=torch.float64) for c in cosines]
         self.assertAlmostEqual(gradients[0].norm().item(), gradients[1].norm().item(), places=14)

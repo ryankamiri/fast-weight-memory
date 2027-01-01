@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Bool, Float, Int
 import torch
 import yaml
 
@@ -67,15 +68,15 @@ class TaalLifecycleTests(unittest.TestCase):
         state = memory.initial_state(1)
         for value in state.momentum.values():
             value.fill_(0.03)
-        inputs = torch.randn(1, 1, memory.config.dim)
-        keys = torch.randn_like(inputs)
-        values = torch.randn_like(inputs)
+        inputs: Float[torch.Tensor, "1 1 D"] = torch.randn(1, 1, memory.config.dim)
+        keys: Float[torch.Tensor, "1 1 D"] = torch.randn_like(inputs)
+        values: Float[torch.Tensor, "1 1 D"] = torch.randn_like(inputs)
         strength = memory.write_strength_projection(inputs).sigmoid().reshape(1, 1)
         forget = memory.forget_projection(inputs[:, 0]).sigmoid().reshape(1, 1, 1)
         retention = memory.momentum_projection(inputs[:, 0]).sigmoid().reshape(1, 1, 1)
         gradient = memory._chunk_gradient(state.weights, keys, values, strength).chunk_gradients
         for fresh, momentum, forgetting in product((True, False), repeat=3):
-            mask = torch.full((1, 1), fresh, dtype=torch.bool)
+            mask: Bool[torch.Tensor, "1 1"] = torch.full((1, 1), fresh, dtype=torch.bool)
             with memory_execution_controls(
                 self.model, momentum_enabled=momentum, forgetting_enabled=forgetting,
             ):
@@ -130,7 +131,7 @@ class TaalLifecycleTests(unittest.TestCase):
                     torch.testing.assert_close(weight, direct.state.memory_states[layer].weights[name], atol=1e-6, rtol=1e-5)
                     torch.testing.assert_close(fact.state.memory_states[layer].weights[name], frozen.state.memory_states[layer].weights[name], atol=0, rtol=0)
                     torch.testing.assert_close(fact.state.memory_states[layer].momentum[name], frozen.state.memory_states[layer].momentum[name], atol=0, rtol=0)
-            query = torch.tensor([example["input_ids"][11:]])
+            query: Int[torch.Tensor, "1 S_query"] = torch.tensor([example["input_ids"][11:]])
             split_answer = self.model.prefill(query, state=saved.state, prepend_memory_tokens=False)
             direct_answer = self.model.prefill(query, state=direct.state, prepend_memory_tokens=False)
             torch.testing.assert_close(split_answer.logits, direct_answer.logits, atol=1e-6, rtol=1e-5)
@@ -140,7 +141,7 @@ class TaalLifecycleTests(unittest.TestCase):
     @torch.inference_mode()
     def test_all_off_matches_fixed_reads_and_reads_off_is_policy_independent(self):
         prefix = self.model.prefill(torch.tensor([[1, 2, 3, 4, 5]]))
-        query = torch.tensor([[6, 7]])
+        query: Int[torch.Tensor, "1 2"] = torch.tensor([[6, 7]])
         with memory_execution_controls(self.model, updates_enabled=False):
             fixed = self.model.prefill(query, state=fork_session_state(prefix.state, prefix.state.memory_states), prepend_memory_tokens=False)
         with memory_execution_controls(self.model, momentum_enabled=False, forgetting_enabled=False):

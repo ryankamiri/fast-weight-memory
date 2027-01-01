@@ -2,6 +2,7 @@
 import json, time, shutil
 from pathlib import Path
 from scripts import modal_baselines257 as old
+from jaxtyping import Float, Int
 from scripts.modal_baselines257 import modal, torch, s, m, a, digest, tensors, objective, build
 NAME='conam-257-checkpoint-recovery'
 app=modal.App(NAME,include_source=False)
@@ -21,8 +22,10 @@ def evaluate(net,rows,eos,cap):
             prompt = dict(rows=[dict(q=row['q'],y=[eos])])
             pred = []
             for _ in range(cap):
-                prior = torch.tensor([pred],dtype=torch.long,device=data[0].device)
-                z = predict(prompt,prior,state)[0][0,-1]
+                prior: Int[torch.Tensor, "1 S_prefix"] = torch.tensor(
+                    [pred], dtype=torch.long, device=data[0].device
+                )
+                z: Float[torch.Tensor, "vocab_size"] = predict(prompt,prior,state)[0][0,-1]
                 if not torch.isfinite(z).all():
                     failures.append(dict(question=len(hits),partial=list(pred),
                         invalid_state_tensors=sum(not bool(torch.isfinite(v).all()) for v in data)))
@@ -68,7 +71,7 @@ def work(model,c,ds,p,commit,interrupt=None):
         opt.zero_grad(set_to_none=True)
         loss,ce = objective(predict,b,eos)
         loss.backward()
-        norm = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         # Confirm an actual memory parameter changes, not just a Qwen LoRA tensor.
         core = next(g['params'] for g in opt.param_groups if g['name']=='core')
         assert torch.isfinite(loss) and torch.isfinite(ce)
@@ -76,8 +79,8 @@ def work(model,c,ds,p,commit,interrupt=None):
         watch = next(t for t in core if t.grad is not None and t.grad.abs().max().item()>0)
         matrices=[t for t in core if t.ndim>=2 and t.grad is not None]
         matrix=max(matrices,key=lambda p:p.numel())
-        sample=matrix.detach().clone()
-        before = watch.detach().clone()
+        sample: Float[torch.Tensor, "*matrix"] = matrix.detach().clone()
+        before: Float[torch.Tensor, "*param"] = watch.detach().clone()
         opt.step()
         movement = (watch.detach()-before).abs().max().item()
         if movement==0.:

@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 import torch
+from jaxtyping import Float, Float32
 from torch.nn import functional as F
 from transformers import AutoTokenizer
 
@@ -15,9 +16,11 @@ from evaluation.taal.state_audit import load_model, split_episode
 from evaluation.taal.trace_export import TaalTraceRecorder
 
 
-def stable_weight_norm(weights: dict[str, torch.Tensor]) -> float:
+def stable_weight_norm(weights: dict[str, Float[torch.Tensor, "1 *param"]]) -> float:
     """Use float64 before squaring to avoid false zeros in collapsed states."""
-    squared = sum(value.detach().double().square().sum() for value in weights.values())
+    squared: Float[torch.Tensor, ""] = sum(
+        value.detach().double().square().sum() for value in weights.values()
+    )
     return math.sqrt(squared.item())
 
 
@@ -31,7 +34,7 @@ class LayerProbe:
         self.read_position = -taal.config.num_persistent_tokens
         self.text_position = 0
         self.value_offset = 0
-        self.values = None
+        self.values: Float32[torch.Tensor, "1 S D"] | None = None
         self.events: dict[int, dict] = {}
         memory = taal.neural_memory
         self.handles = [
@@ -58,17 +61,19 @@ class LayerProbe:
             "position": position,
         })
 
-    def record_values(self, module, args, output) -> None:
+    def record_values(
+        self, module, args, output: tuple[Float[torch.Tensor, "1 S D"], Float[torch.Tensor, "1 D S_history"]]
+    ) -> None:
         self.values = F.silu(output[0]).float()
         self.value_offset = 0
 
-    def record_write_strength(self, module, args, output) -> None:
+    def record_write_strength(self, module, args, output: Float[torch.Tensor, "1 C 1"]) -> None:
         position = self.write_position
         if position in self.positions:
             self.event(position)["write_strength"] = float(output[0, 0].sigmoid())
 
-    def record_memory_mlp(self, module, args, kwargs, output) -> None:
-        keys = args[0]
+    def record_memory_mlp(self, module, args: tuple[Float[torch.Tensor, "1 C D"]], kwargs, output) -> None:
+        keys: Float[torch.Tensor, "1 C D"] = args[0]
         _, count, _ = keys.shape
         is_write = kwargs.get("return_intermediates", False)
         if is_write:
@@ -79,7 +84,7 @@ class LayerProbe:
                     event = self.event(position)
                     event["weight_norm_before"] = stable_weight_norm(kwargs["weights"])
                     event["key_norm"] = float(keys[0, index].float().norm())
-                    error = (
+                    error: Float[torch.Tensor, "D"] = (
                         output.predicted_values[0, index].float()
                         - self.values[0, self.value_offset + index]
                     )
@@ -95,23 +100,23 @@ class LayerProbe:
                     )
             self.read_position += count
 
-    def record_forget(self, module, args, output) -> None:
+    def record_forget(self, module, args, output: Float[torch.Tensor, "1 1"]) -> None:
         position = self.write_position - 1
         if position in self.positions:
             self.event(position)["forget_coefficient"] = float(output[0, 0].sigmoid())
 
-    def record_momentum(self, module, args, output) -> None:
+    def record_momentum(self, module, args, output: Float[torch.Tensor, "1 1"]) -> None:
         position = self.write_position - 1
         if position in self.positions:
             self.event(position)["momentum_retention"] = float(output[0, 0].sigmoid())
 
-    def record_correction(self, module, args, output) -> None:
-        gate = torch.tanh(self.taal.residual_gate)
+    def record_correction(self, module, args, output: Float[torch.Tensor, "1 S D_model"]) -> None:
+        gate: Float[torch.Tensor, ""] = torch.tanh(self.taal.residual_gate)
         for index in range(output.shape[1]):
             position = self.text_position + index
             if position in self.positions:
-                correction = output[0, index]
-                injection = self.read_scale * gate * correction
+                correction: Float[torch.Tensor, "D_model"] = output[0, index]
+                injection: Float[torch.Tensor, "D_model"] = self.read_scale * gate * correction
                 event = self.event(position)
                 event["projected_correction_norm"] = float(
                     correction.float().norm()
@@ -119,14 +124,14 @@ class LayerProbe:
                 event["residual_gate"] = float(gate.float())
                 event["pre_add_injection_norm"] = float(injection.float().norm())
 
-    def record_post_addition(self, module, args, output) -> None:
-        incoming = args[0]
-        outgoing = output[0]
+    def record_post_addition(self, module, args: tuple[Float[torch.Tensor, "1 S D_model"]], output) -> None:
+        incoming: Float[torch.Tensor, "1 S D_model"] = args[0]
+        outgoing: Float[torch.Tensor, "1 S D_model"] = output[0]
         for index in range(incoming.shape[1]):
             position = self.text_position + index
             if position in self.positions:
-                before = incoming[0, index].float()
-                after = outgoing[0, index].float()
+                before: Float32[torch.Tensor, "D_model"] = incoming[0, index].float()
+                after: Float32[torch.Tensor, "D_model"] = outgoing[0, index].float()
                 event = self.event(position)
                 event["incoming_norm"] = float(before.norm())
                 event["post_add_delta_norm"] = float((after - before).norm())
@@ -192,7 +197,7 @@ def inspect_episode(model, example: dict, tokenizer, *, forget: float | None) ->
                     state=prefix.state,
                     prepend_memory_tokens=False,
                 )
-        logits = output.logits[0, -1].float()
+        logits: Float32[torch.Tensor, "vocab_size"] = output.logits[0, -1].float()
         score = score_logits(logits, example, tokenizer)
         events = [
             probe.events[position]

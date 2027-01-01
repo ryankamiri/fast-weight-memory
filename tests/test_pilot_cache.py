@@ -1,4 +1,5 @@
 import pytest
+from jaxtyping import Int
 import torch
 from tests.test_qwen_heads import fixture
 from architectures.taal.qwen.pilot_cache import cached,storage_bytes,GatedDeltaAdapter
@@ -15,7 +16,7 @@ def test_chunked(arm):
     if arm=='delta':
         mem=torch.nn.ModuleDict({str(i):GatedDeltaAdapter(32,4) for i in range(2)})
         for m in mem.values():m.residual_gate.data.fill_(.2)
-    ids=torch.randint(1,38,(2,60))
+    ids: Int[torch.Tensor, "2 60"] = torch.randint(1,38,(2,60))
     cache={}
     window=100 if arm=='full' else 16
     left=0

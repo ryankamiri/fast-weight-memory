@@ -9,6 +9,7 @@ import time
 import uuid
 
 import modal
+from jaxtyping import UInt8
 import torch
 from torch.utils.data import DataLoader
 
@@ -94,7 +95,7 @@ def checkpoint_smoke(source_sha256, namespace, phase):
         else:
             train(model, loader, [], optimizer, scheduler, config, torch.device("cpu"),
                   lambda _: None, lambda: False, progress=progress, training_state=state)
-            resumed_rng = torch.get_rng_state()
+            resumed_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
             torch.manual_seed(88)
             reference, full_loader, full_optimizer, full_scheduler = tiny_training(config)
             expected = train(reference, full_loader, [], full_optimizer, full_scheduler,

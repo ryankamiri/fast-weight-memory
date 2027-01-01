@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import time
 import modal
+from jaxtyping import Float
 import torch
 import torch.nn.functional as F
 import yaml
@@ -47,9 +48,13 @@ def objective(logits, targets, competitors, weight):
     if logits.ndim!=3 or logits.shape[:2]!=targets.shape or targets.shape[1]!=2:
         raise ValueError('Expected answer and EOS positions')
     if torch.any(targets[:,0]==competitors):raise ValueError('Competing value equals target')
-    nll=F.cross_entropy(logits.float().reshape(-1,logits.shape[-1]),targets.reshape(-1))
+    nll: Float[torch.Tensor, ""] = F.cross_entropy(
+        logits.float().reshape(-1, logits.shape[-1]), targets.reshape(-1)
+    )
     scores=logits[:,0,:].float().gather(1,torch.stack([targets[:,0],competitors],dim=1))
-    selection=F.cross_entropy(scores,torch.zeros(len(targets),dtype=torch.long,device=logits.device))
+    selection: Float[torch.Tensor, ""] = F.cross_entropy(
+        scores, torch.zeros(len(targets), dtype=torch.long, device=logits.device)
+    )
     return nll+weight*selection,nll,selection
 
 
@@ -74,7 +79,7 @@ def training_update(model, optimizer, parameters, rows, weight, device):
         (loss/2).backward()
         for k,v in zip(metrics,(nll,select,loss)):metrics[k]+=float(v.detach())/2
         del out,loss,nll,select
-    norm=torch.nn.utils.clip_grad_norm_(parameters,1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(parameters,1.,error_if_nonfinite=True)
     optimizer.step()
     metrics['preclip_gradient_norm']=float(norm)
     return metrics

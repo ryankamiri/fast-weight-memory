@@ -1,5 +1,6 @@
 """Counterfactual binding and a supervised write classifier fitted on training passages."""
 from scripts import modal_select163 as g, modal_locked162 as lock
+from jaxtyping import Float, Int
 from scripts.modal_select163 import h,m,s,u,w,F,torch,json,time,modal,Path
 import re,random,runpy
 NAME='taal-164-binding-gate'
@@ -20,13 +21,13 @@ def bind(model,c,tok,data,scorer,small):
     for i,fam in enumerate(data):
         group={}
         for v in fam:
-            x=h.tensor(model,[v['ctx']])
+            x: Int[torch.Tensor, "B T"] = h.tensor(model,[v['ctx']])
             recent=m.offsets(model,cp,x,c['training'])
             stable=m.offsets(model,cp,x,dict(decay=1.))
             banks=g.banks(model,mem,x,[True]*len(x.split(128,1)))
             group[v['mode']]=[]
             for r in v['queries']:
-                q=h.tensor(model,[r['q']])
+                q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
                 y=model.model.embed_tokens(q)
                 a=mem[0].gate_time(F.rms_norm(y,(y.shape[-1],),eps=1e-6).mean(1)).sigmoid().item()
                 st=(a*recent+(1-a)*stable,banks)
@@ -73,9 +74,11 @@ def fit(model,tok,train,p,small):
         opt.zero_grad(set_to_none=True)
         pred=gate(*inputs(model,batch))
         target=pred.new_tensor([0]*n+[1]*n)
-        loss=F.binary_cross_entropy_with_logits(pred,target)
+        loss: Float[torch.Tensor, ""] = F.binary_cross_entropy_with_logits(pred,target)
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(gate.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            gate.parameters(), 1.0, error_if_nonfinite=True
+        )
         before=gate.out.weight.detach().clone()
         opt.step()
         row=dict(step=i+1,loss=float(loss.detach()),grad=float(norm),delta=float((before-gate.out.weight.detach()).abs().max()))

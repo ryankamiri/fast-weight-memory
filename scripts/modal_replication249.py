@@ -5,6 +5,7 @@ import time
 from unittest.mock import patch
 
 from scripts import modal_review1217 as rv
+from jaxtyping import Float
 from scripts.modal_review1217 import modal, m, s, h, a, F, torch, digest, prev, origin
 
 NAME='taal-249-retrieval-replication'
@@ -74,7 +75,7 @@ def prefix_state(sys,ctx,mode,random32,block=512):
             if extra:
                 z=torch.cat((h.tensor(model,[extra]),z),1)
             n=len(extra)
-            hidden=model.model.embed_tokens(z)
+            hidden: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(z)
             rope=model.model.rotary_emb(hidden,torch.arange(z.size(1),device=z.device)[None])
             # Bank sees the original core positions. The transformer sees the prefix.
             core_rope=model.model.rotary_emb(hidden[:,n:],torch.arange(z.size(1)-n,device=z.device)[None])
@@ -100,10 +101,21 @@ def teacher(sys,state,row):
     tokens=h.tensor(sys.model,[row['q']+gold[:-1]])
     addr=sys.ad.address(tokens,sys.vocab)
     parts=[]
-    def recall(l,u,raw,w,route,recipe):
-        z=F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
-        delta=F.rms_norm(a.read(z,tuple(w))-a.read(z,sys.init(l)),(sys.d,),eps=1e-12)
-        out=(delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
+    def recall(
+        l,
+        u: Float[torch.Tensor, "R S D_model"],
+        raw: Float[torch.Tensor, "R S D_q"],
+        w: tuple[Float[torch.Tensor, "B H d_m d_f"], Float[torch.Tensor, "B H d_f d_m"]],
+        route: Float[torch.Tensor, "R 1 S 1"] | None,
+        recipe,
+    ) -> Float[torch.Tensor, "R S H*d_m"]:
+        z: Float[torch.Tensor, "R H S d_m"] = F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+        delta: Float[torch.Tensor, "R H S d_m"] = F.rms_norm(
+            a.read(z, tuple(w)) - a.read(z, sys.init(l)), (sys.d,), eps=1e-12
+        )
+        out: Float[torch.Tensor, "R S H*d_m"] = (
+            delta.transpose(1, 2) * F.silu(l.gate(u)).unsqueeze(-1)
+        ).flatten(2)
         parts.append(out[:,-len(gold):])
         return out
     with patch.object(a,'recall',recall):

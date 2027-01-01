@@ -1,6 +1,7 @@
 """Two bounded copies with question-conditioned mixing versus fixed timescales."""
 from scripts import modal_locations151 as b
 from scripts.modal_locations151 import s,u
+from jaxtyping import Float
 import torch,time,json,modal
 from torch.nn import functional as F
 from pathlib import Path
@@ -42,9 +43,11 @@ def adapt(model,mem,opt,recipe,c,loc,nums):
         opt.zero_grad(set_to_none=True)
         st,g=state(model,mem,recipe,c,x,q)
         z=s.read(model,mem,recipe,st,q,y[:,:-1],y.size(1))
-        loss=F.cross_entropy(z.flatten(0,1),y.flatten())
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z.flatten(0,1),y.flatten())
         loss.backward()
-        norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+            mem.parameters(), 1.0, error_if_nonfinite=True
+        )
         p=mem[0].copy_path.where.weight
         old=p.detach().clone()
         opt.step()

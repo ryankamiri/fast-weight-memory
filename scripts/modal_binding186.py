@@ -1,5 +1,6 @@
 """Study 186. All passage information flows through fast weights."""
 from scripts import modal_capacity181 as cap
+from jaxtyping import Float
 from scripts.modal_capacity181 import e,a,torch,s,h,m,modal,F,Path,json,digest,time,patch
 NAME='taal-186-binding-screen'
 ROOT=a.ROOT.parent/NAME
@@ -98,7 +99,9 @@ def step(model,mem,opt,r,rows,i):
                 return F.softplus(5*(.2+torch.stack([same_question,same_state])-pos)).mean()
             obj=obj+.125*(binding(v,w)+binding(w,v))
     obj.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     watch=mem[0].head167[-1].weight
     before=watch.detach().clone()
     opt.step()

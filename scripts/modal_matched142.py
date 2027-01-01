@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import hashlib, json, math, time, re
 import modal
 import numpy as np
+from jaxtyping import Float, Int
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -58,7 +59,7 @@ def local(model,mem,x,c,write,states=None):
     arm=c['arm']
     x=model.model.embed_tokens(x)
     n,t,_=x.shape
-    pos=torch.arange(t,device=x.device)
+    pos: Int[torch.Tensor, "S"] = torch.arange(t,device=x.device)
     idx=pos%c['segment'] if write else pos
     rope=model.model.rotary_emb(x,idx[None])
     mask=pos[:,None]>=pos[None,:]
@@ -69,7 +70,8 @@ def local(model,mem,x,c,write,states=None):
         a=l.self_attn
         u=l.input_layernorm(x)
         raw=[p(u) for p in (a.q_proj,a.k_proj,a.v_proj)]
-        def heads(z):return z.view(n,t,-1,a.head_dim).transpose(1,2)
+        def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
+            return z.view(n, t, -1, a.head_dim).transpose(1, 2)
         q,k,v=map(heads,raw)
         qr,kr=m.apply_rotary_pos_emb(q,k,*rope)
         h=direct=None
@@ -135,7 +137,7 @@ def update(model,mem,opt,b,c,i,multi):
     ce=penalty=0.
     for x in b.split(c['micro']):
         z=predict(model,mem,x,c,multi)
-        loss=F.cross_entropy(z,x[:,-1])*len(x)/len(b)
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z,x[:,-1])*len(x)/len(b)
         ce+=loss.detach().item()
         if c['contrast'] and multi:
             q=model.model.embed_tokens(x[:,2*c['segment']:-1])
@@ -144,7 +146,9 @@ def update(model,mem,opt,b,c,i,multi):
             penalty+=reg.detach().item()
             loss=loss+reg
         loss.backward()
-    norm=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(old-p.detach()).abs().max().item()
     assert math.isfinite(change+ce+penalty) and (change>0 or i>1)
@@ -158,7 +162,7 @@ def measure(model,mem,data,c,multi,off=False):
     j=torch.arange(len(y),device=y.device)
     margin=z[j,y]-z[j,y[j^1]]
     target=z[j,y]
-    pred=z.argmax(1)
+    pred: Int[torch.Tensor, "B"] = z.argmax(1)
     hit=pred==y
     return dict(pred=pred.tolist(),target=y.tolist(),nll=F.cross_entropy(z,y,reduction='none').tolist(),
                 margin=margin.tolist(),rank=((z>target[:,None]).sum(1)+1).tolist(),hits=int(hit.sum()),

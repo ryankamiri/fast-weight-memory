@@ -11,6 +11,7 @@ import signal
 import subprocess
 import traceback
 
+from jaxtyping import Float, Int
 import torch
 
 from evaluation.shared.retrieval_diagnostics import answer_loss, compare_logits
@@ -40,7 +41,9 @@ def diagnostic_rows(arm):
     return rows
 
 
-def prediction_details(logits, labels, tokenizer):
+def prediction_details(logits: Float[torch.Tensor, "T V"], labels: Int[torch.Tensor, "T"], tokenizer):
+    values: Float[torch.Tensor, "T 2"]
+    indices: Int[torch.Tensor, "T 2"]
     values, indices = logits.topk(2, dim=-1)
     tokens = []
     for position in range(len(labels)):
@@ -56,7 +59,7 @@ def prediction_details(logits, labels, tokenizer):
     return {"loss": asdict(answer_loss(logits, labels)), "tokens": tokens}
 
 
-def save_path(output, name, result, labels, tokenizer):
+def save_path(output, name, result, labels: Int[torch.Tensor, "T"], tokenizer):
     output.mkdir(parents=True, exist_ok=True)
     payload = {"logits": result.logits, "labels": labels, "tokens_seen": result.tokens_seen}
     torch.save(payload, output / f"{name}-logits.pt")
@@ -85,13 +88,13 @@ def compare_kv(reference, actual):
 def run_case(model, tokenizer, row, precision, read_scale, output):
     output.mkdir(parents=True, exist_ok=True)
     (output / "error.json").unlink(missing_ok=True)
-    labels = torch.tensor(row["input_ids"][len(row["prompt_input_ids"]):])
+    labels: Int[torch.Tensor, "T"] = torch.tensor(row["input_ids"][len(row["prompt_input_ids"]):])
     reference = execute_path(model, row, "full_eval", precision, read_scale)
     reference_report = save_path(output, "full_eval", reference, labels, tokenizer)
     paths = ["full_train", "full_cache", "blocked", "blocked_alternate"]
     comparisons = {}
     cached_kv = {}
-    blocked_logits = None
+    blocked_logits: Float[torch.Tensor, "T V"] | None = None
     for path in paths:
         actual = execute_path(model, row, path, precision, read_scale)
         report = save_path(output, path, actual, labels, tokenizer)

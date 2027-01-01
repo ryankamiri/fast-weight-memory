@@ -2,6 +2,7 @@
 from scripts import modal_mone133 as s
 from scripts import modal_mone132 as orig
 from scripts import modal_mone131 as prev
+from jaxtyping import Float
 from scripts.modal_mone133 import base,torch,modal,time,Path,json,F
 from unittest.mock import patch
 DIR=s.DIR.parent/'134_mone_audit'
@@ -16,7 +17,7 @@ def cfg(code,sha,full=False):
 def center(model,data,n):
     # Unlabelled query-only contrast. With two fixed templates this isolates
     # the only varying token, so this is a diagnostic upper bound.
-    x=model.model.embed_tokens(data['train'][:2,2*n:-1]).float()
+    x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(data['train'][:2,2*n:-1]).float()
     x=F.normalize(x,dim=-1)
     return F.normalize((x[0]-x[1]).sum(0),dim=-1)
 

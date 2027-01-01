@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Int
 import torch
 import yaml
 
@@ -76,7 +77,7 @@ class TaalInterventionTests(unittest.TestCase):
     @torch.inference_mode()
     def test_hybrid_own_and_donor_endpoints_reproduce_full_state_controls(self):
         own, donor = self.prefixes()
-        ids = torch.tensor([[6, 7]])
+        ids: Int[torch.Tensor, "1 2"] = torch.tensor([[6, 7]])
         for sources, expected in (
             (MemoryComponentSources(), own.memory_states),
             (MemoryComponentSources("donor", "donor", "donor"), donor.memory_states),
@@ -102,7 +103,7 @@ class TaalInterventionTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_persistent_mask_leaves_text_writes_and_inputs_enabled(self):
-        ids = torch.tensor([[1, 2, 3, 4, 5]])
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
         recorder = TaalTraceRecorder(self.model, layers=[0, 1], token_count=5)
         with memory_execution_controls(self.model, persistent_writes_enabled=False), recorder:
             self.model.prefill(ids, execution_block_size=3)
@@ -119,7 +120,7 @@ class TaalInterventionTests(unittest.TestCase):
     @torch.inference_mode()
     def test_fixed_query_records_proposals_but_freezes_weights_and_momentum(self):
         own, _ = self.prefixes()
-        ids = torch.tensor([[6, 7, 8]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[6, 7, 8]])
         recorder = TaalTraceRecorder(self.model, layers=[0, 1], token_count=3)
         with memory_execution_controls(self.model, updates_enabled=False), recorder:
             output = self.model.prefill(ids, state=fork_session_state(own, own.memory_states),
@@ -151,7 +152,7 @@ class TaalInterventionTests(unittest.TestCase):
     @torch.inference_mode()
     def test_fixed_query_is_not_equivalent_to_masking_new_gradients(self):
         own, _ = self.prefixes()
-        query = torch.tensor([[6, 7]])
+        query: Int[torch.Tensor, "1 2"] = torch.tensor([[6, 7]])
         masked = self.model.prefill(query, state=fork_session_state(own, own.memory_states),
                                    write_mask=torch.zeros_like(query, dtype=torch.bool),
                                    prepend_memory_tokens=False)

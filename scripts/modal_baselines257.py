@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import modal
+from jaxtyping import Bool, Float, Int
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -28,44 +29,58 @@ ARMS = ('conam', 'gateddelta', 'mone', 'titans')
 RATES = {'low': 1., 'high': 2.}
 
 
-def read_mone(model, mem, ids, states, last):
+def read_mone(
+    model, mem, ids: Int[torch.Tensor, "B S"], states: list[mone.FastWeights], last
+) -> Float[torch.Tensor, "B S_logits vocab_size"]:
     """Teacher-forced version of mone.forward_segment, with shared read-only states."""
     n,t = ids.shape
-    x = model.model.embed_tokens(ids)
-    pos = torch.arange(t, device=x.device)
-    rope = model.model.rotary_emb(x, pos[None])
-    mask = (pos[:,None] >= pos[None,:]).repeat(1,2)
+    x: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
+    pos: Int[torch.Tensor, "S"] = torch.arange(t, device=x.device)
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]] = (
+        model.model.rotary_emb(x, pos[None])
+    )
+    mask: Bool[torch.Tensor, "S 2*S"] = (pos[:,None] >= pos[None,:]).repeat(1,2)
     for block, bank, weights in zip(model.model.layers, mem, states, strict=True):
         att = block.self_attn
-        u = block.input_layernorm(x)
-        def heads(z):
+        u: Float[torch.Tensor, "B S D_model"] = block.input_layernorm(x)
+        def heads(z: Float[torch.Tensor, "B S D_proj"]) -> Float[torch.Tensor, "B h S d_head"]:
             return z.view(n,t,-1,att.head_dim).transpose(1,2)
-        raw = att.q_proj(u)
+        raw: Float[torch.Tensor, "B S D_q"] = att.q_proj(u)
+        q: Float[torch.Tensor, "B h_q S d_head"]
+        k: Float[torch.Tensor, "B h_kv S d_head"]
         q,k = mone.apply_rotary_pos_emb(att.q_norm(heads(raw)), att.k_norm(heads(att.k_proj(u))), *rope)
-        v = heads(att.v_proj(u))
-        retrieved = bank.retrieve(u, raw, weights)
-        mk = att.k_norm(heads(att.k_proj(retrieved)))
+        v: Float[torch.Tensor, "B h_kv S d_head"] = heads(att.v_proj(u))
+        retrieved: Float[torch.Tensor, "B S D_model"] = bank.retrieve(u, raw, weights)
+        mk: Float[torch.Tensor, "B h_kv S d_head"] = att.k_norm(heads(att.k_proj(retrieved)))
         _,mk = mone.apply_rotary_pos_emb(mk,mk,*rope)
-        mv = heads(att.v_proj(retrieved))
+        mv: Float[torch.Tensor, "B h_kv S d_head"] = heads(att.v_proj(retrieved))
         copies = q.size(1)//k.size(1)
-        key = torch.cat((k,mk),2).repeat_interleave(copies,1)
-        val = torch.cat((v,mv),2).repeat_interleave(copies,1)
-        y = F.scaled_dot_product_attention(q,key,val,attn_mask=mask,scale=att.scaling)
+        key: Float[torch.Tensor, "B h_q 2*S d_head"] = torch.cat((k,mk),2).repeat_interleave(copies,1)
+        val: Float[torch.Tensor, "B h_q 2*S d_head"] = torch.cat((v,mv),2).repeat_interleave(copies,1)
+        y: Float[torch.Tensor, "B h_q S d_head"] = F.scaled_dot_product_attention(
+            q, key, val, attn_mask=mask, scale=att.scaling
+        )
         x = x + att.o_proj(y.transpose(1,2).flatten(2))
         x = x + block.mlp(block.post_attention_layernorm(x))
     return model.lm_head(model.model.norm(x[:,-last:])).float()
 
 
-def read_residual(layer,u,state):
+def read_residual(
+    layer,
+    u: Float[torch.Tensor, "B S D_model"],
+    state: Float[torch.Tensor, "#B D_memory D_memory"] | dict[str, Float[torch.Tensor, "#B *param"]],
+) -> Float[torch.Tensor, "B S D_model"]:
     # Discard all passage histories apart from the final matrix / fast weights.
     if isinstance(layer,GatedDeltaAdapter):
-        q = layer.query_conv(layer.query_projection(u))[0]
+        q: Float[torch.Tensor, "B S D_memory"] = layer.query_conv(layer.query_projection(u))[0]
         q = F.normalize(F.silu(q).float(),dim=-1)
-        r = (q / layer.memory_dim**.5) @ state
-        corr = layer.output_projection(layer.output_norm(r)*F.silu(layer.output_gate(u)))
+        r: Float[torch.Tensor, "B S D_memory"] = (q / layer.memory_dim**.5) @ state
+        corr: Float[torch.Tensor, "B S D_model"] = layer.output_projection(
+            layer.output_norm(r) * F.silu(layer.output_gate(u))
+        )
     else:
         nm = layer.neural_memory
-        z = layer.memory_projection_in(u)
+        z: Float[torch.Tensor, "B S D_memory"] = layer.memory_projection_in(u)
         if nm.config.pre_rmsnorm:
             z = F.rms_norm(z,(nm.config.dim,),eps=nm.config.normalization_eps)
         q = nm.query_conv(nm.query_projection(z))[0]
@@ -75,24 +90,27 @@ def read_residual(layer,u,state):
     return layer.residual_gate.tanh()*corr
 
 
-def residual_pass(model,mem,ids,states,writing,last=1):
-    hidden = model.model.embed_tokens(ids)
+def residual_pass(model, mem, ids: Int[torch.Tensor, "B S"], states, writing, last=1):
+    hidden: Float[torch.Tensor, "B S D_model"] = model.model.embed_tokens(ids)
     size = ids.size(1)
-    pos = torch.arange(size,device=ids.device)
-    rope = model.model.rotary_emb(hidden,pos[None])
+    pos: Int[torch.Tensor, "S"] = torch.arange(size,device=ids.device)
+    rope: tuple[Float[torch.Tensor, "1 S d_head"], Float[torch.Tensor, "1 S d_head"]] = (
+        model.model.rotary_emb(hidden, pos[None])
+    )
     new = []
     for block,layer,state in zip(model.model.layers,mem,states,strict=True):
-        u = block.input_layernorm(hidden)
+        u: Float[torch.Tensor, "B S D_model"] = block.input_layernorm(hidden)
         if writing:
             if isinstance(layer,TaalLayer):
                 # Commit the last partial block too, including on short training stories.
                 nm = layer.neural_memory
                 nm.config = replace(nm.config,chunk_size=size)
+            mixed: Float[torch.Tensor, "B S D_model"]
             mixed,st = layer(u,state=state,prepend_memory_tokens=False)
             if isinstance(layer,TaalLayer):
                 assert st.pending_count==0
             new.append(st)
-            correction = mixed-u
+            correction: Float[torch.Tensor, "B S D_model"] = mixed-u
         else:
             correction = read_residual(layer,u,state)
         hidden = block(hidden+correction,position_embeddings=rope,use_cache=False)
@@ -138,7 +156,7 @@ def build(model,c):
         opt = torch.optim.AdamW(groups)
         def write(bs):
             assert len(bs)==1
-            ids = h.tensor(model,[bs[0]['ctx']])
+            ids: Int[torch.Tensor, "B T"] = h.tensor(model,[bs[0]['ctx']])
             if name=='mone':
                 return [st[0] for st in mone.encode(model,mem,ids,512)],None
             states = [None]*len(mem)
@@ -146,18 +164,27 @@ def build(model,c):
                 states = residual_pass(model,mem,z,states,True)
             return [st.matrix if name=='gateddelta' else st.weights for st in states],None
 
-        def predict(b,prior=None,encoded=None):
+        def predict(
+            b, prior: Int[torch.Tensor, "R S_prefix"] | None = None, encoded=None
+        ) -> tuple[
+            Float[torch.Tensor, "R S_logits vocab_size"],
+            Int[torch.Tensor, "R S_target"],
+            Bool[torch.Tensor, "R S_target"],
+            None,
+        ]:
             st = write([b])[0] if encoded is None else encoded
             rows = b['rows']
-            q = h.tensor(model,[row['q'] for row in rows])
+            q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[row['q'] for row in rows])
             length = max(len(row['y']) for row in rows)
-            y = h.tensor(model,[row['y']+[-100]*(length-len(row['y'])) for row in rows])
+            y: Int[torch.Tensor, "R S_target"] = h.tensor(
+                model, [row["y"] + [-100] * (length - len(row["y"])) for row in rows]
+            )
             if prior is None:
                 prior = y[:,:-1].clamp_min(0)
-            ids = torch.cat((q,prior),dim=1)
+            ids: Int[torch.Tensor, "R S"] = torch.cat((q,prior),dim=1)
             last = prior.size(1)+1
             if name=='mone':
-                z = read_mone(model,mem,ids,st,last)
+                z: Float[torch.Tensor, "R S_logits vocab_size"] = read_mone(model,mem,ids,st,last)
             else:
                 z = residual_pass(model,mem,ids,st,False,last)
             return z,y,y!=-100,None
@@ -168,12 +195,16 @@ def build(model,c):
     return net
 
 
-def objective(predict,b,eos):
+def objective(predict, b, eos) -> tuple[Float[torch.Tensor, ""], Float[torch.Tensor, ""]]:
+    z: Float[torch.Tensor, "R S_target vocab_size"]
+    y: Int[torch.Tensor, "R S_target"]
+    mask: Bool[torch.Tensor, "R S_target"]
+    stop: Float[torch.Tensor, "R S_target"] | None
     z,y,mask,stop = predict(b)
-    valid = mask & (y!=eos)
-    ce = F.cross_entropy(z[valid],y[valid])
+    valid: Bool[torch.Tensor, "R S_target"] = mask & (y!=eos)
+    ce: Float[torch.Tensor, ""] = F.cross_entropy(z[valid],y[valid])
     if stop is None:
-        loss = F.cross_entropy(z[mask],y[mask])
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z[mask],y[mask])
     else:
         loss = ce+F.binary_cross_entropy_with_logits(stop[mask],(y[mask]==eos).float())
         loss = loss+.5*(F.softplus(1-stop[mask&(y==eos)])+F.softplus(1+stop.masked_fill(~valid,-torch.inf).max(1).values)).mean()
@@ -201,8 +232,10 @@ def evaluate(net,rows,eos,cap):
             prompt = dict(rows=[dict(q=row['q'],y=[eos])])
             pred = []
             for _ in range(cap):
-                prior = torch.tensor([pred],dtype=torch.long,device=data[0].device)
-                z = predict(prompt,prior,state)[0][0,-1]
+                prior: Int[torch.Tensor, "1 S_prefix"] = torch.tensor(
+                    [pred], dtype=torch.long, device=data[0].device
+                )
+                z: Float[torch.Tensor, "vocab_size"] = predict(prompt,prior,state)[0][0,-1]
                 assert torch.isfinite(z).all()
                 pred.append(int(z.argmax()))
                 if pred[-1] in (151643,eos):
@@ -244,11 +277,11 @@ def work(model,c,ds,p,commit,interrupt=None):
         opt.zero_grad(set_to_none=True)
         loss,ce = objective(predict,b,eos)
         loss.backward()
-        norm = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         # Confirm an actual memory parameter changes, not just a Qwen LoRA tensor.
         core = next(g['params'] for g in opt.param_groups if g['name']=='core')
         watch = next(t for t in core if t.grad is not None and t.grad.abs().max().item()>0)
-        before = watch.detach().clone()
+        before: Float[torch.Tensor, "*param"] = watch.detach().clone()
         opt.step()
         movement = (watch.detach()-before).abs().max().item()
         assert torch.isfinite(loss) and movement>0

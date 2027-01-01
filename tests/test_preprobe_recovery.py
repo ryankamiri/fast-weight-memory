@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import UInt8
 import torch
 
 from training.checkpoint_storage import checkpoint_metadata, preserve_durable_final, resume_checkpoint
@@ -109,7 +110,7 @@ class PreprobeRecoveryTests(unittest.TestCase):
             expected = train(reference, full_loader, [], full_optimizer, full_scheduler,
                              config, torch.device("cpu"), lambda _: None, lambda: False,
                              evaluate=evaluate)
-            expected_rng = torch.get_rng_state()
+            expected_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
 
             reset_rng()
             model, loader, optimizer, scheduler = tiny_training(config)

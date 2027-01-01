@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from torch.utils.data import DataLoader
 from tokenizers import Tokenizer, models, pre_tokenizers
@@ -59,12 +60,12 @@ class ExposureTests(unittest.TestCase):
         }
 
     def test_label_eos_loss_and_parity_detect_wrong_predictions(self):
-        logits = torch.tensor([[4., 1., 0.], [0., 3., 1.], [0., 0., 2.]])
-        labels = torch.tensor([0, 1, 2])
+        logits: Float[torch.Tensor, "3 3"] = torch.tensor([[4., 1., 0.], [0., 3., 1.], [0., 0., 2.]])
+        labels: Int[torch.Tensor, "3"] = torch.tensor([0, 1, 2])
         result = answer_loss(logits, labels)
         self.assertAlmostEqual(result.combined_nll, (result.label_nll * 2 + result.eos_nll) / 3)
         self.assertTrue(compare_logits(logits, logits, labels, result.combined_nll)["passed"])
-        changed = logits.clone()
+        changed: Float[torch.Tensor, "3 3"] = logits.clone()
         changed[0, 1] = 10
         self.assertFalse(compare_logits(logits, changed, labels, result.combined_nll)["passed"])
         with self.assertRaises(ValueError):
@@ -98,7 +99,7 @@ class ExposureTests(unittest.TestCase):
     def test_full_sequence_scoring_aligns_labels_and_separates_eos(self):
         # P-1 predicts label 10; the second label is wrong, while EOS is right.
         # The final input's next-token logit is intentionally unused.
-        logits = torch.full((1, 4, 40), -10.)
+        logits: Float[torch.Tensor, "1 4 40"] = torch.full((1, 4, 40), -10.)
         for position, token in enumerate((10, 12, 39, 10)):
             logits[0, position, token] = 10.
         with patch.object(self.model, "forward", return_value=SimpleNamespace(logits=logits)) as forward:

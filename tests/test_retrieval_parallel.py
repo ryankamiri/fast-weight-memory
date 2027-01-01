@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from transformers import Qwen3ForCausalLM
@@ -40,8 +41,10 @@ class ParallelTests(unittest.TestCase):
 
     def test_eos_weight_changes_only_eos_coefficient_in_loss_and_gradient(self):
         head = torch.nn.Linear(5, 13, bias=False)
-        values = torch.randn(10, 5, requires_grad=True)
-        labels = torch.tensor([[-100, -100, 4, 5, 12, 3], [-100, 8, 12, -100, 6, 12]])
+        values: Float[torch.Tensor, "10 5"] = torch.randn(10, 5, requires_grad=True)
+        labels: Int[torch.Tensor, "2 6"] = torch.tensor(
+            [[-100, -100, 4, 5, 12, 3], [-100, 8, 12, -100, 6, 12]]
+        )
         targets = labels[:, 1:].reshape(-1)
         for weight in (1.0, 0.1, 0.0):
             actual = retrieval_loss(head, values, labels, 12, weight)
@@ -61,7 +64,7 @@ class ParallelTests(unittest.TestCase):
         parameters = configure_trainable_parameters(model, "taal_only")
         self.assertEqual(sum(p.numel() for p in parameters), 2 * 16 * 9 + 1)
         model.model.layers[0].taal.residual_gate.data.fill_(0.1)
-        ids = torch.tensor([self.row["input_ids"]])
+        ids: Int[torch.Tensor, "1 S"] = torch.tensor([self.row["input_ids"]])
         result = model(ids, labels=ids)
         result.loss.backward()
         self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in parameters))
@@ -98,7 +101,7 @@ class ParallelTests(unittest.TestCase):
         original = Qwen3ForCausalLM(base).eval()
         full = TTCDQwen3ForCausalLM(baseline_config(base, 64)).eval()
         full.load_state_dict(original.state_dict(), strict=True)
-        ids = torch.tensor([self.row["input_ids"]])
+        ids: Int[torch.Tensor, "1 S"] = torch.tensor([self.row["input_ids"]])
         with torch.inference_mode():
             torch.testing.assert_close(original(ids).logits, full(ids).logits, atol=1e-5, rtol=1e-4)
         swa = TTCDQwen3ForCausalLM(baseline_config(base, 4)).eval()

@@ -7,7 +7,7 @@ from pathlib import Path
 import traceback
 from unittest.mock import patch
 
-from jaxtyping import Float
+from jaxtyping import Bool, Float, Float32, Shaped
 import torch
 from torch.nn import functional as F
 from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
@@ -30,10 +30,10 @@ def all_finite(value):
     return not found or bool(torch.stack([torch.isfinite(tensor).all() for tensor in found]).all())
 
 
-def tensor_summary(value):
-    detached = value.detach().double()
-    mask = torch.isfinite(detached)
-    valid = detached[mask]
+def tensor_summary(value: Shaped[torch.Tensor, "*axes"]):
+    detached: Float[torch.Tensor, "*axes"] = value.detach().double()
+    mask: Bool[torch.Tensor, "*axes"] = torch.isfinite(detached)
+    valid: Float[torch.Tensor, "N_finite"] = detached[mask]
     return {
         "shape": list(value.shape), "dtype": str(value.dtype),
         "nan": int(detached.isnan().sum()), "inf": int(detached.isinf().sum()),
@@ -169,29 +169,42 @@ class FirstNonfinite(TorchDispatchMode):
         return result
 
 
-def independent_gradient(weights, keys, values, strength, dtype, output_layernorm=False, normalization_eps=1e-6):
+def independent_gradient(
+    weights: dict[str, Float[torch.Tensor, "1 D D"]],
+    keys: Float[torch.Tensor, "1 C D"],
+    values: Float[torch.Tensor, "1 C D"],
+    strength: Float[torch.Tensor, "1 C"],
+    dtype,
+    output_layernorm=False,
+    normalization_eps=1e-6,
+):
     if keys.shape[0] != 1:
         raise ValueError("Independent diagnostic reference requires B=1")
 
     with torch.inference_mode(False), torch.enable_grad():
-        reference = {name: value.detach().to(dtype=dtype).clone().requires_grad_(True) for name, value in weights.items()}
-        predicted = keys.detach().to(dtype=dtype).clone()
+        reference: dict[str, Float[torch.Tensor, "1 D D"]] = {
+            name: value.detach().to(dtype=dtype).clone().requires_grad_(True)
+            for name, value in weights.items()
+        }
+        predicted: Float[torch.Tensor, "1 C D"] = keys.detach().to(dtype=dtype).clone()
         for index, weight in enumerate(reference.values()):
             predicted = F.linear(predicted[0], weight[0]).unsqueeze(0)
             if index + 1 < len(reference):
                 predicted = F.silu(predicted)
         if output_layernorm:
             predicted = F.layer_norm(predicted, (predicted.size(-1),), eps=normalization_eps)
-        loss = ((predicted - values.detach().to(dtype=dtype).clone()).square().mean(-1)
+        loss: Float[torch.Tensor, ""] = ((predicted - values.detach().to(dtype=dtype).clone()).square().mean(-1)
                 * strength.detach().to(dtype=dtype).clone()).sum()
-        gradients = torch.autograd.grad(loss, tuple(reference.values()))
+        gradients: tuple[Float[torch.Tensor, "1 D D"], ...] = torch.autograd.grad(
+            loss, tuple(reference.values())
+        )
     return {"loss": tensor_summary(loss), "gradients": dict(zip(reference, gradients))}
 
 
-def compare_tensors(actual, reference):
+def compare_tensors(actual: Float[torch.Tensor, "*axes"], reference: Float[torch.Tensor, "*axes"]):
     result = {"actual": tensor_summary(actual), "reference": tensor_summary(reference)}
     if all_finite((actual, reference)):
-        delta = actual.double() - reference.double()
+        delta: Float[torch.Tensor, "*axes"] = actual.double() - reference.double()
         result.update(max_abs_error=float(delta.abs().max()),
                       relative_l2_error=float(delta.norm() / reference.double().norm().clamp_min(1e-30)))
     return result
@@ -199,6 +212,11 @@ def compare_tensors(actual, reference):
 
 @torch.no_grad()
 def check_write(memory, step):
+    queries: Float[torch.Tensor, "1 1 D"]
+    keys: Float[torch.Tensor, "1 1 D"]
+    values: Float[torch.Tensor, "1 1 D"]
+    inputs: Float[torch.Tensor, "1 1 D"]
+    mask: Bool[torch.Tensor, "1 1"]
     state, queries, keys, values, inputs, mask, output_dtype = step
     if not all_finite((state, keys, values, inputs)):
         return {"status": "nonfinite_input_before_write", "no_finite_oracle_comparison": True}
@@ -207,22 +225,32 @@ def check_write(memory, step):
     if B != 1 or C != 1 or state.pending_count:
         raise ValueError("Write oracle requires B=1, C=1, and no pending chunk")
 
-    strength = memory.write_strength_projection(inputs).sigmoid().reshape(B, C).float()
+    strength: Float32[torch.Tensor, "1 1"] = (
+        memory.write_strength_projection(inputs).sigmoid().reshape(B, C).float()
+    )
     strength = torch.where(mask, strength, 0.0)
-    manual = memory._chunk_gradient(state.weights, keys, values, strength).chunk_gradients
+    manual: dict[str, Float32[torch.Tensor, "1 D D"]] = memory._chunk_gradient(
+        state.weights, keys, values, strength
+    ).chunk_gradients
     automatic = independent_gradient(state.weights, keys, values, strength, torch.float32,
                                      memory.config.mlp_output_layernorm, memory.config.normalization_eps)
     double = independent_gradient(state.weights, keys, values, strength, torch.float64,
                                   memory.config.mlp_output_layernorm, memory.config.normalization_eps)
-    mean_input = inputs.float().mean(1).to(memory.forget_projection.weight.dtype)
-    forget = memory.forget_projection(mean_input).sigmoid().reshape(B, 1, 1).float()
-    momentum = memory.momentum_projection(mean_input).sigmoid().reshape(B, 1, 1).float()
+    mean_input: Float[torch.Tensor, "1 D"] = inputs.float().mean(1).to(memory.forget_projection.weight.dtype)
+    forget: Float32[torch.Tensor, "1 1 1"] = (
+        memory.forget_projection(mean_input).sigmoid().reshape(B, 1, 1).float()
+    )
+    momentum: Float32[torch.Tensor, "1 1 1"] = (
+        memory.momentum_projection(mean_input).sigmoid().reshape(B, 1, 1).float()
+    )
     updated = memory._update(state, inputs, keys, values, mask)
     comparisons = {}
     for name, weight in state.weights.items():
-        expected_momentum = momentum * state.momentum[name] - automatic["gradients"][name]
-        expected_weight = (1 - forget) * weight + expected_momentum
-        double_weight = ((1 - forget.double()) * weight.double() + momentum.double()
+        expected_momentum: Float[torch.Tensor, "1 D D"] = (
+            momentum * state.momentum[name] - automatic["gradients"][name]
+        )
+        expected_weight: Float[torch.Tensor, "1 D D"] = (1 - forget) * weight + expected_momentum
+        double_weight: Float[torch.Tensor, "1 D D"] = ((1 - forget.double()) * weight.double() + momentum.double()
                          * state.momentum[name].double() - double["gradients"][name])
         comparisons[name] = {
             "manual_vs_autograd_fp32": compare_tensors(manual[name], automatic["gradients"][name]),
@@ -245,7 +273,16 @@ def replay_block(adapter, block, snapshot_path=None):
     persistent = adapter.config.num_persistent_tokens if block.kwargs.get("prepend_memory_tokens", True) else 0
     cursor = -persistent
 
-    def process(state, queries, keys, values, inputs, mask, output_dtype, controls=None):
+    def process(
+        state,
+        queries: Float[torch.Tensor, "B C D"],
+        keys: Float[torch.Tensor, "B C D"],
+        values: Float[torch.Tensor, "B C D"],
+        inputs: Float[torch.Tensor, "B C D"],
+        mask: Bool[torch.Tensor, "B C"],
+        output_dtype,
+        controls=None,
+    ):
         nonlocal cursor
         mode.position = block.start + cursor if cursor >= 0 else None
         mode.internal_index = cursor + persistent if cursor < 0 else None

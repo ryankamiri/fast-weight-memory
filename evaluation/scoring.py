@@ -4,19 +4,19 @@ from jaxtyping import Float, Int
 import torch
 
 
-def score_logits(logits, example, tokenizer):
-    logits: Float[torch.Tensor, "vocab_size"] = logits.float()
+def score_logits(logits: Float[torch.Tensor, "vocab_size"], example, tokenizer):
+    logits = logits.float()
     target = int(example["target_token_id"])
     candidates: Int[torch.Tensor, "num_candidates"] = torch.tensor(
         example["candidate_token_ids"],
         dtype=torch.long,
         device=logits.device,
     )
-    target_score = logits[target]
+    target_score: Float[torch.Tensor, ""] = logits[target]
     target_rank = int((logits > target_score).sum().item()) + 1
-    candidate_scores = logits[candidates]
+    candidate_scores: Float[torch.Tensor, "num_candidates"] = logits[candidates]
     candidate_choice = int(candidates[candidate_scores.argmax()].item())
-    decoy_scores = candidate_scores[candidates != target]
+    decoy_scores: Float[torch.Tensor, "num_decoys"] = candidate_scores[candidates != target]
     top_token = int(logits.argmax().item())
     return {
         "target_rank": target_rank,

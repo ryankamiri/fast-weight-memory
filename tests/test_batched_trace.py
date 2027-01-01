@@ -2,6 +2,7 @@ from dataclasses import asdict
 import math
 import unittest
 
+from jaxtyping import Bool, Float
 import torch
 
 from evaluation.taal.batched_trace import BatchedTaalTraceRecorder
@@ -26,9 +27,11 @@ class BatchedTraceTests(unittest.TestCase):
         for chunk in (1, 4):
             torch.manual_seed(91)
             model = fixtures.TaalTraceExportTests.model(chunk)
-            prefix = torch.randn(2, 5, 16)
-            continuation = torch.randn(2, 2, 16)
-            mask = torch.tensor([[True, False, True, True, False], [False, True, True, False, True]])
+            prefix: Float[torch.Tensor, "2 5 16"] = torch.randn(2, 5, 16)
+            continuation: Float[torch.Tensor, "2 2 16"] = torch.randn(2, 2, 16)
+            mask: Bool[torch.Tensor, "2 5"] = torch.tensor(
+                [[True, False, True, True, False], [False, True, True, False, True]]
+            )
             recorder = BatchedTaalTraceRecorder(model, [0, 1], 2, position_offset=9,
                                                max_pending_blocks=1)
             with recorder:

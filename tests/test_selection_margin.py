@@ -1,5 +1,6 @@
 from collections import Counter
 import json
+from jaxtyping import Float, Int
 import torch
 from scripts import modal_selection_margin as m
 from tests.test_qwen_heads import fixture
@@ -68,14 +69,14 @@ def test_selection_margin(tmp_path):
 
 
 def test_gradient():
-    z = torch.tensor(
+    z: Float[torch.Tensor, "4 3"] = torch.tensor(
         [[4.0, 1.0, 0.0], [3.0, 2.0, 0.0], [1.0, 0.0, 2.0], [0.0, 1.0, 4.0]],
         requires_grad=True,
     )
-    t = torch.tensor([0, 1, 2, 0])
+    t: Int[torch.Tensor, "4"] = torch.tensor([0, 1, 2, 0])
     h = m.penalty(z, t, dict(microbatch=4, **m.overrides()))
     torch.testing.assert_close(h, torch.tensor([0.0, 3.0, 1.0, 6.0]))
-    nll = torch.nn.functional.cross_entropy(z, t)
+    nll: Float[torch.Tensor, ""] = torch.nn.functional.cross_entropy(z, t)
     grad = lambda loss: torch.autograd.grad(loss, z, retain_graph=True)[0]
     assert torch.equal(grad(nll), grad(nll + 0 * h.mean()))
     torch.testing.assert_close(

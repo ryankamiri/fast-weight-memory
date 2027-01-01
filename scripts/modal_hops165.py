@@ -1,5 +1,6 @@
 """Independent ownership, person location and object location probes."""
 from scripts import modal_select163 as g, modal_locked162 as lock
+from jaxtyping import Int
 from scripts.modal_select163 import h,m,s,u,w,F,torch,json,time,modal,Path
 import re
 NAME='taal-165-three-hops'
@@ -47,13 +48,13 @@ def bind(model,c,tok,data,small):
     for i,fam in enumerate(data):
         group={}
         for v in fam:
-            x=h.tensor(model,[v['ctx']])
+            x: Int[torch.Tensor, "B T"] = h.tensor(model,[v['ctx']])
             recent=m.offsets(model,cp,x,c['training'])
             stable=m.offsets(model,cp,x,dict(decay=1.))
             banks=g.banks(model,mem,x,[True]*len(x.split(128,1)))
             group[v['mode']]=[]
             for r in v['queries']:
-                q=h.tensor(model,[r['q']])
+                q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
                 y=model.model.embed_tokens(q)
                 a=mem[0].gate_time(F.rms_norm(y,(y.shape[-1],),eps=1e-6).mean(1)).sigmoid().item()
                 st=(a*recent+(1-a)*stable,banks)

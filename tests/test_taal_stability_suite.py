@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 from transformers import Qwen3Config, Qwen3ForCausalLM
@@ -150,16 +151,18 @@ class StabilityTests(unittest.TestCase):
                             weights["norm_gamma"] = (
                                 torch.randn(B, 4) * 0.1
                             ).requires_grad_()
-                        keys = torch.randn(B, C, 4, requires_grad=True)
-                        values = torch.randn(B, C, 4, requires_grad=True)
-                        strength = torch.rand(B, C, requires_grad=True)
+                        keys: Float[torch.Tensor, "B C 4"] = torch.randn(B, C, 4, requires_grad=True)
+                        values: Float[torch.Tensor, "B C 4"] = torch.randn(B, C, 4, requires_grad=True)
+                        strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, requires_grad=True)
                         actual = memory._chunk_gradient(
                             weights, keys, values, strength, trace_tokens=True
                         )
                         predicted = independent_prediction(
                             keys, weights, depth, True, residual, scale
                         )
-                        loss = ((predicted - values).square().mean(-1) * strength).sum()
+                        loss: Float[torch.Tensor, ""] = (
+                            (predicted - values).square().mean(-1) * strength
+                        ).sum()
                         expected = torch.autograd.grad(
                             loss, tuple(weights.values()), create_graph=True
                         )
@@ -190,7 +193,7 @@ class StabilityTests(unittest.TestCase):
         raw = NeuralMemory(NeuralMemoryConfig(dim=8)).eval()
         read = NeuralMemory(NeuralMemoryConfig(dim=8, read_layernorm=True)).eval()
         read.load_state_dict(raw.state_dict())
-        inputs = torch.randn(2, 9, 8)
+        inputs: Float[torch.Tensor, "2 9 8"] = torch.randn(2, 9, 8)
         original, state = raw(inputs)
         normalized, next_state = read(inputs)
         torch.testing.assert_close(
@@ -214,7 +217,7 @@ class StabilityTests(unittest.TestCase):
                 norm_residual=True,
             )
         ).eval()
-        inputs = torch.randn(2, 8, 8)
+        inputs: Float[torch.Tensor, "2 8 8"] = torch.randn(2, 8, 8)
         whole, state = memory(inputs)
         first, part = memory(inputs[:, :2])
         second, part = memory(inputs[:, 2:], state=part)
@@ -248,7 +251,7 @@ class StabilityTests(unittest.TestCase):
             loaded = TaalQwen3ForCausalLM.from_pretrained(directory).eval()
             self.assertTrue(loaded.config.memory_norm_learned_scale)
             self.assertTrue(loaded.config.memory_norm_residual)
-            ids = torch.tensor([[1, 2, 3, 4, 5]])
+            ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
             torch.testing.assert_close(
                 model.prefill(ids).logits, loaded.prefill(ids).logits
             )
@@ -360,7 +363,7 @@ class StabilityTests(unittest.TestCase):
         memory = NeuralMemory(NeuralMemoryConfig(8)).eval()
         state = memory.initial_state(1)
         keys, values = torch.randn(1, 2, 8), torch.randn(1, 2, 8)
-        strength = torch.ones(1, 2)
+        strength: Float[torch.Tensor, "1 2"] = torch.ones(1, 2)
         original = memory._chunk_gradient(
             state.weights, keys, values, strength, trace_tokens=True
         )
@@ -404,7 +407,7 @@ class StabilityTests(unittest.TestCase):
                 for layer in model.model.layers:
                     layer.taal.residual_gate.fill_(0.05)
             optimizer = build_optimizer(model, recipe)
-            ids = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
+            ids: Int[torch.Tensor, "1 9"] = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
             output = model(ids, labels=ids, use_cache=False)
             output.loss.backward()
             clipping = clip_training_gradients(model, recipe)

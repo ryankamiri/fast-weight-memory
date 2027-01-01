@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -127,7 +128,7 @@ class LearnedParityTests(unittest.TestCase):
             select_rows([self.rows[0], self.rows[0]])
 
     def test_rank_ties_and_eos_zero_denominator(self):
-        logits = torch.tensor([[1., 2., 2.], [4., 0., 1.]])
+        logits: Float[torch.Tensor, "2 3"] = torch.tensor([[1., 2., 2.], [4., 0., 1.]])
         result = logit_details(logits, torch.tensor([1, 2]), TinyTokenizer())
         self.assertEqual(result['gold_token_ranks'], [1, 2])
         self.assertAlmostEqual(result['training_eos_zero_objective'], result['answer_only_nll']/2)

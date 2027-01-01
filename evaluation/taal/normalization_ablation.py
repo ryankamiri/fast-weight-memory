@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from jaxtyping import Int
 import torch
 from transformers import AutoTokenizer
 
@@ -60,7 +61,9 @@ def run_fixed(model, tokenizer, source, manifest, directory):
     started = time.perf_counter()
     write_report(directory / "report.json", report)
     device = next(model.parameters()).device
-    prompt = torch.tensor([source.example["input_ids"]], dtype=torch.long, device=device)
+    prompt: Int[torch.Tensor, "1 S"] = torch.tensor(
+        [source.example["input_ids"]], dtype=torch.long, device=device
+    )
     try:
         with monitor, updates, decoder, trace:
             output, predictions = replay_fixed_tokens(model, prompt, source.continuation,

@@ -1,5 +1,6 @@
 """Decompose native and direct ranking at a fixed state under matched position changes."""
 from scripts import modal_curriculum197 as curr
+from jaxtyping import Int
 from scripts.modal_identity196 import first,prev,w,a,s,h,m,torch,json,time,digest,Path,modal,F,Adapter,forward
 NAME='taal-198-position-decomposition'
 ROOT=a.ROOT.parent/NAME
@@ -30,7 +31,7 @@ def evaluate(model,mem,r,adapter,head,stop,tests):
             pred=total.argmax(-1,keepdim=True)
             def rank(z):return 1+(z>z.gather(1,gold)).sum(-1)
             def gap(z):return (z.gather(1,pred)-z.gather(1,gold)).squeeze(1)
-            q=h.tensor(model,[t['q'] for b in bs for t in b['rows']])
+            q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[t['q'] for b in bs for t in b['rows']])
             null=w.old.native(model,mem,r,(None,None,None),q,q[:,:0],1)[:,0]
             out.extend(torch.stack([pred[:,0],torch.where(pred[:,0]==gold[:,0],eos,-1),rank(total),rank(native),rank(aux),gap(native),gap(aux),null.argmax(-1),native.argmax(-1),aux.argmax(-1)],1).tolist())
         results[k]=out

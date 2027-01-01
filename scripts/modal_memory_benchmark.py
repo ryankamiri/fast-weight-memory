@@ -9,7 +9,9 @@ import statistics
 import time
 
 import modal
+from jaxtyping import Bool, Float
 import torch
+from typing import TypedDict
 from torch.nn import functional as F
 
 from architectures.titans.configuration import NeuralMemoryConfig
@@ -59,12 +61,21 @@ def make_memory(case, device):
     return memory.to(device)
 
 
-def make_inputs(case, length, device, seed):
+class BenchmarkInputs(TypedDict):
+    queries: Float[torch.Tensor, "1 S D"]
+    keys: Float[torch.Tensor, "1 S D"]
+    values: Float[torch.Tensor, "1 S D"]
+    inputs: Float[torch.Tensor, "1 S D"]
+    target: Float[torch.Tensor, "1 D"]
+    mask: Bool[torch.Tensor, "1 S"]
+
+
+def make_inputs(case, length, device, seed) -> BenchmarkInputs:
     generator = torch.Generator().manual_seed(seed)
     shape = (1, length, 128)
     tensors = {}
     for name in ("queries", "keys", "values", "inputs"):
-        tensor = torch.randn(shape, generator=generator)
+        tensor: Float[torch.Tensor, "1 S D"] = torch.randn(shape, generator=generator)
         if name in ("queries", "keys"):
             tensor = F.normalize(tensor, dim=-1)
         if name == "values" and case == "learned-controls-active-clip":
@@ -81,7 +92,7 @@ def optimizer_for(memory):
     return torch.optim.AdamW(memory.parameters(), lr=3e-4, betas=(0.9, 0.95), eps=1e-8, weight_decay=0)
 
 
-def measure_update(memory, step, tensors, optimizer, capture=False):
+def measure_update(memory, step, tensors: BenchmarkInputs, optimizer, capture=False):
     device = tensors["inputs"].device
     leaves = {name: value.detach().clone().requires_grad_(True)
               for name, value in tensors.items() if name not in ("target", "mask")}
@@ -94,13 +105,13 @@ def measure_update(memory, step, tensors, optimizer, capture=False):
         torch.cuda.reset_peak_memory_stats(device)
     started = time.perf_counter()
     state = memory.initial_state(1)
-    outputs = []
+    step_outputs: list[Float[torch.Tensor, "1 1 D"]] = []
     for index in range(tensors["inputs"].shape[1]):
         output, state = step(state, parts["queries"][index], parts["keys"][index],
                              parts["values"][index], parts["inputs"][index], masks[index], torch.float32)
-        outputs.append(output)
-    outputs = torch.cat(outputs, dim=1)
-    loss = (outputs[:, -1] - tensors["target"]).square().mean()
+        step_outputs.append(output)
+    outputs: Float[torch.Tensor, "1 S D"] = torch.cat(step_outputs, dim=1)
+    loss: Float[torch.Tensor, ""] = (outputs[:, -1] - tensors["target"]).square().mean()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     forward_done = time.perf_counter()
@@ -124,7 +135,9 @@ def measure_update(memory, step, tensors, optimizer, capture=False):
     if device.type == "cuda":
         torch.cuda.synchronize(device)
     optimizer_started = time.perf_counter()
-    outer_norm = torch.nn.utils.clip_grad_norm_(memory.parameters(), 1.0, error_if_nonfinite=True)
+    outer_norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        memory.parameters(), 1.0, error_if_nonfinite=True
+    )
     optimizer.step()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -147,7 +160,13 @@ def measure_update(memory, step, tensors, optimizer, capture=False):
     }
 
 
-def compare_updates(eager, compiled, atol=2e-6, rtol=2e-4, update_limit=0.002):
+def compare_updates(
+    eager: dict[str, Float[torch.Tensor, "*param"]],
+    compiled: dict[str, Float[torch.Tensor, "*param"]],
+    atol=2e-6,
+    rtol=2e-4,
+    update_limit=0.002,
+):
     if eager.keys() != compiled.keys():
         raise ValueError("Compiled execution changed the gradient or optimizer tensor set")
     records = []
@@ -156,8 +175,8 @@ def compare_updates(eager, compiled, atol=2e-6, rtol=2e-4, update_limit=0.002):
         if actual.shape != expected.shape:
             raise ValueError(f"Compiled execution changed shape: {name}")
         finite = bool(torch.isfinite(actual).all() and torch.isfinite(expected).all())
-        error = (actual.double() - expected.double()).flatten()
-        reference = expected.double().flatten()
+        error: Float[torch.Tensor, "P"] = (actual.double() - expected.double()).flatten()
+        reference: Float[torch.Tensor, "P"] = expected.double().flatten()
         norm = float(reference.norm())
         actual_norm = float(actual.double().flatten().norm())
         relative = float(error.norm()) / max(norm, 1e-30)

@@ -5,6 +5,7 @@ from dataclasses import replace
 import tempfile
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 
 from architectures.titans.configuration import NeuralMemoryConfig
@@ -46,9 +47,9 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
                 reference = self.memory(depth=depth, clip=clip).train()
                 actual = copy.deepcopy(reference)
                 actual.precompute_controls = True
-                x = torch.randn(B, S, 4, requires_grad=True)
-                y = x.detach().clone().requires_grad_(True)
-                mask = torch.ones(B, S, dtype=torch.bool)
+                x: Float[torch.Tensor, "B S 4"] = torch.randn(B, S, 4, requires_grad=True)
+                y: Float[torch.Tensor, "B S 4"] = x.detach().clone().requires_grad_(True)
+                mask: Bool[torch.Tensor, "B S"] = torch.ones(B, S, dtype=torch.bool)
                 mask[:, 1::3] = False
                 if B > 1:
                     mask[-1] = False
@@ -89,8 +90,8 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
     def test_streaming_and_sessions_match_full_sequence(self):
         memory = self.memory().eval()
         memory.precompute_controls = True
-        x = torch.randn(3, 19, 4)
-        mask = torch.ones(3, 19, dtype=torch.bool)
+        x: Float[torch.Tensor, "3 19 4"] = torch.randn(3, 19, 4)
+        mask: Bool[torch.Tensor, "3 19"] = torch.ones(3, 19, dtype=torch.bool)
         mask[1, 6:] = False
         full, full_state = memory(x, write_mask=mask)
         state = None
@@ -111,7 +112,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
             reference = self.memory(C).train()
             actual = copy.deepcopy(reference)
             actual.precompute_controls = True
-            x = torch.randn(2, 11, 4)
+            x: Float[torch.Tensor, "2 11 4"] = torch.randn(2, 11, 4)
             expected_state = actual_state = None
             for begin, end in ((0, 2), (2, 7), (7, 11)):
                 expected, expected_state = reference(x[:, begin:end], expected_state)
@@ -124,7 +125,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
         memory = self.memory().train()
         inputs, keys, values = [torch.randn(2, 1, 4) for _ in range(3)]
         state = memory.initial_state(2)
-        mask = torch.tensor([[True], [False]])
+        mask: Bool[torch.Tensor, "2 1"] = torch.tensor([[True], [False]])
         controls = TokenUpdateControls(memory.write_strength_projection(inputs).sigmoid().reshape(2, 1),
             memory.forget_projection(inputs[:, 0]).sigmoid().reshape(2, 1, 1),
             memory.momentum_projection(inputs[:, 0]).sigmoid().reshape(2, 1, 1))
@@ -142,8 +143,8 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
         reference = self.memory().eval()
         actual = copy.deepcopy(reference)
         actual.precompute_controls = True
-        x = torch.randn(1, 7, 4)
-        mask = torch.tensor([[True, False, True, False, True, False, True]])
+        x: Float[torch.Tensor, "1 7 4"] = torch.randn(1, 7, 4)
+        mask: Bool[torch.Tensor, "1 7"] = torch.tensor([[True, False, True, False, True, False, True]])
         for frozen in (False, True):
             captures = [[], []]
             for memory, captured in zip((reference, actual), captures):
@@ -188,7 +189,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
         actual = copy.deepcopy(reference)
         for layer in actual.model.layers:
             layer.taal.neural_memory.precompute_controls = True
-        ids = torch.randint(1, 30, (2, 13))
+        ids: Int[torch.Tensor, "2 13"] = torch.randint(1, 30, (2, 13))
         for model in (reference, actual):
             model.train()
             model.gradient_checkpointing_enable({"use_reentrant": False})

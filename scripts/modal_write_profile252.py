@@ -2,6 +2,8 @@
 from pathlib import Path
 import json, time
 from scripts import modal_review1217e as e
+from jaxtyping import Float
+from architectures.taal.qwen import memory_shapes as ms
 from scripts.modal_review1217e import w, prior, a, torch, s, m, modal, digest
 NAME='taal-252-frozen-write-profile'
 T=prior.T.parent/'252_write_profile'
@@ -16,30 +18,36 @@ def all_subsets(capture):
     def choose(fields):
         return lambda j,l,row:tuple(other if f in fields else src for f,other,src in zip('kve',capture[j,l],row,strict=True))
     return {x:choose(x) for x in ['k','v','e','kv','ke','ve','kve']}
-def scalar_or_profile(profile,ratio,layer_range=None):
-    def edit(j,l,row):
+def scalar_or_profile(profile: ms.StrengthProfile, ratio, layer_range=None):
+    def edit(j, l, row: ms.SpanWrite) -> ms.SpanWrite:
+        k: Float[torch.Tensor, "1 H S_value d_m"]
+        v: Float[torch.Tensor, "1 H S_value d_m"]
+        x: Float[torch.Tensor, "1 H S_value 1"]
         k,v,x=row
-        z=profile[l,:,:,:x.size(2)] if ratio is None else x*ratio
+        z: Float[torch.Tensor, "1 H S_value 1"] = profile[l,:,:,:x.size(2)] if ratio is None else x*ratio
         if layer_range is not None and l not in layer_range:z=x
         assert x.shape==z.shape
         return k,v,z
     return edit
-def trial(net,item,profile,gain):
+def trial(net, item, profile: ms.StrengthProfile, gain):
     rows=item['rows']
     def evaluate(bank):return [net.ask(bank,row['q'],cap=9) for row in rows]
     o,p,v=item['variants']
     orig,donor,_=e.run(net,net.prefill,o['ctx'],o['sp'],{})
     p0,own,_=e.run(net,net.prefill,p['ctx'],p['sp'],{})
     avg=scalar_or_profile(profile,None)
-    def adjust(j,l,row):
+    def adjust(j, l, row: ms.SpanWrite) -> ms.SpanWrite:
+        k: Float[torch.Tensor, "1 H S_value d_m"]
+        v: Float[torch.Tensor, "1 H S_value d_m"]
+        x: Float[torch.Tensor, "1 H S_value 1"]
         k,v,x=row
         return k,v,x*scale[j]
     scale=[]
     for j,(_,n) in enumerate(p['sp']):
-        total=sum(own[j,l][2].sum() for l in range(net.N))
+        total: Float[torch.Tensor, ""] = sum(own[j,l][2].sum() for l in range(net.N))
         scale.append(profile[:,:,:,:n].sum()/total)
     matched=all_subsets(donor)
-    def combine(j,l,r):
+    def combine(j, l, r: ms.SpanWrite) -> ms.SpanWrite:
         k,v,_=matched['k'](j,l,r)
         return k,v,avg(j,l,r)[2]
     arms=dict(profile=avg,scalar=scalar_or_profile(profile,gain),mass=adjust,
@@ -73,7 +81,7 @@ def screen(net,items,report,record):
             strengths.append(float(torch.stack([cap[0,l][2][0,:,0,0].mean() for l in ls]).mean()))
         means.append(strengths)
         report('strengths',i+1)
-    av=torch.tensor(means,dtype=torch.float64).mean(0)
+    av: Float[torch.Tensor, "N_variants"] = torch.tensor(means,dtype=torch.float64).mean(0)
     table=dict(means=means,order=av.argsort(descending=True).tolist())
     record(table)
     pred=[]
@@ -97,7 +105,9 @@ def run(config):
     dest.mkdir(parents=True,exist_ok=False)
     net,checks=prior.protected(a.b.load(base['baseline']['contract']['recipe']),base)
     assert net.N==28 and net.r['chunk']==512 and net.r['banks']==1
-    profile=torch.tensor(source['strength'],device=net.dev,dtype=torch.float32)
+    profile: ms.StrengthProfile = torch.tensor(
+        source["strength"], device=net.dev, dtype=torch.float32
+    )
     assert profile.shape==(28,1,4,8,1)
     print(part,'verified',[(p.name,h[:12]) for p,h in checks],flush=True)
     def report(message,i):

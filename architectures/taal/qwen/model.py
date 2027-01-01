@@ -27,6 +27,8 @@ logger = logging.get_logger(__name__)
 
 @dataclass
 class TaalQwen3ModelOutput(BaseModelOutputWithPast):
+    last_hidden_state: Float[torch.Tensor, "B S D_model"] | None = None
+    hidden_states: tuple[Float[torch.Tensor, "B S D_model"], ...] | None = None
     state: TaalModelState | None = None
 
 
@@ -209,8 +211,8 @@ class TaalQwen3Model(StatefulQwen3Model):
                 max_persistent_kv_tokens=self.config.max_persistent_kv_tokens,
             )
         if past_key_values is None:
-            key_positions = cache_position
-            key_persistent = persistent_mask
+            key_positions: Int[torch.Tensor, "S_kv"] = cache_position
+            key_persistent: Bool[torch.Tensor, "S_kv"] | None = persistent_mask
             if (
                 persistent_mask is not None
                 and int(persistent_mask.sum())
@@ -230,7 +232,7 @@ class TaalQwen3Model(StatefulQwen3Model):
                 cache_position
             )
 
-        prepared_attention_mask = prepare_sliding_attention_mask(
+        prepared_attention_mask: Float[torch.Tensor, "#B 1 S S_kv"] = prepare_sliding_attention_mask(
             attention_mask,
             hidden_states,
             cache_position,
@@ -238,10 +240,14 @@ class TaalQwen3Model(StatefulQwen3Model):
             self.config.working_memory_size,
             key_persistent,
         )
-        position_embeddings = self.rotary_emb(hidden_states, position_ids)
+        position_embeddings: tuple[Float[torch.Tensor, "#B S d_head"], Float[torch.Tensor, "#B S d_head"]] = (
+            self.rotary_emb(hidden_states, position_ids)
+        )
 
         next_memory_states = {}
-        all_hidden_states = () if output_hidden_states else None
+        all_hidden_states: tuple[Float[torch.Tensor, "B S D_model"], ...] | None = (
+            () if output_hidden_states else None
+        )
         for layer_idx, decoder_layer in enumerate(self.layers):
             if output_hidden_states:
                 all_hidden_states += (hidden_states,)

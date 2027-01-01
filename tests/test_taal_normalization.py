@@ -7,6 +7,7 @@ from types import MethodType
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 
@@ -35,6 +36,9 @@ class NormalizationTests(unittest.TestCase):
                 NeuralMemoryConfig(dim=128, **kwargs)
         memory = NeuralMemory(NeuralMemoryConfig(dim=128, depth=2, mlp_output_layernorm=True)).eval()
         weights = memory.initial_state(1).weights
+        keys: Float[torch.Tensor, "1 1 128"]
+        values: Float[torch.Tensor, "1 1 128"]
+        strength: Float[torch.Tensor, "1 1"]
         keys, values, strength = torch.randn(1, 1, 128), torch.randn(1, 1, 128), torch.rand(1, 1)
         actual = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
         expected = independent_gradient(weights, keys, values, strength, torch.float64, True)
@@ -47,9 +51,9 @@ class NormalizationTests(unittest.TestCase):
                 with self.subTest(depth=depth, B=B, C=C):
                     memory = NeuralMemory(NeuralMemoryConfig(dim=8, depth=depth, mlp_output_layernorm=True)).train()
                     weights = memory.initial_state(B).weights
-                    keys = torch.randn(B, C, 8, requires_grad=True)
-                    values = torch.randn(B, C, 8, requires_grad=True)
-                    strength = torch.rand(B, C, requires_grad=True)
+                    keys: Float[torch.Tensor, "B C 8"] = torch.randn(B, C, 8, requires_grad=True)
+                    values: Float[torch.Tensor, "B C 8"] = torch.randn(B, C, 8, requires_grad=True)
+                    strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, requires_grad=True)
                     actual = memory._chunk_gradient(weights, keys, values, strength, trace_tokens=True)
                     predicted = keys
                     for index in range(depth):
@@ -57,7 +61,7 @@ class NormalizationTests(unittest.TestCase):
                         if index + 1 < depth:
                             predicted = F.silu(predicted)
                     predicted = F.layer_norm(predicted, (8,), eps=1e-6)
-                    loss = ((predicted - values).square().mean(-1) * strength).sum()
+                    loss: Float[torch.Tensor, ""] = ((predicted - values).square().mean(-1) * strength).sum()
                     expected = torch.autograd.grad(loss, tuple(weights.values()), create_graph=True)
                     for name, reference in zip(weights, expected):
                         torch.testing.assert_close(actual.chunk_gradients[name], reference, rtol=2e-5, atol=3e-6)
@@ -78,7 +82,7 @@ class NormalizationTests(unittest.TestCase):
                 pre_rmsnorm=True, mlp_output_layernorm=True))
             reference = copy.deepcopy(memory)
             reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
-            inputs = torch.randn(B, 7, 4, requires_grad=True)
+            inputs: Float[torch.Tensor, "B 7 4"] = torch.randn(B, 7, 4, requires_grad=True)
             output, state = memory(inputs)
             expected, expected_state = reference(inputs)
             torch.testing.assert_close(output, expected, atol=2e-5, rtol=2e-4)
@@ -116,21 +120,26 @@ class NormalizationTests(unittest.TestCase):
 
     def test_output_norm_is_fixed_affine_and_read_write_consistent(self):
         mlp = MemoryMLP(8, 2, output_layernorm=True)
-        keys = torch.randn(2, 3, 8)
-        result = mlp(keys, return_intermediates=True)
-        expected = F.layer_norm(mlp.layers[1](F.silu(mlp.layers[0](keys))), (8,), eps=1e-6)
+        batch_keys: Float[torch.Tensor, "2 3 8"] = torch.randn(2, 3, 8)
+        result = mlp(batch_keys, return_intermediates=True)
+        expected: Float[torch.Tensor, "2 3 8"] = F.layer_norm(
+            mlp.layers[1](F.silu(mlp.layers[0](batch_keys))), (8,), eps=1e-6
+        )
         torch.testing.assert_close(result.predicted_values, expected, atol=0, rtol=0)
-        torch.testing.assert_close(mlp(keys).predicted_values, expected, atol=0, rtol=0)
+        torch.testing.assert_close(mlp(batch_keys).predicted_values, expected, atol=0, rtol=0)
         self.assertEqual(set(dict(mlp.named_parameters())), {"layers.0.weight", "layers.1.weight"})
-        self.assertTrue(torch.isfinite(mlp(torch.zeros_like(keys)).predicted_values).all())
+        self.assertTrue(torch.isfinite(mlp(torch.zeros_like(batch_keys)).predicted_values).all())
         memory = NeuralMemory(NeuralMemoryConfig(dim=8, mlp_output_layernorm=True)).eval()
         weights = memory.initial_state(1).weights
+        keys: Float[torch.Tensor, "1 1 8"]
+        values: Float[torch.Tensor, "1 1 8"]
+        strength: Float[torch.Tensor, "1 1"]
         keys, values, strength = torch.randn(1, 1, 8), torch.randn(1, 1, 8), torch.rand(1, 1)
         actual = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
-        expected = independent_gradient(weights, keys, values, strength, torch.float32, True)
+        expected_gradient = independent_gradient(weights, keys, values, strength, torch.float32, True)
         for name in actual:
             self.assertFalse(actual[name].requires_grad)
-            torch.testing.assert_close(actual[name], expected["gradients"][name], rtol=2e-5, atol=3e-6)
+            torch.testing.assert_close(actual[name], expected_gradient["gradients"][name], rtol=2e-5, atol=3e-6)
 
     def tiny_config(self):
         return TaalQwen3Config(vocab_size=32, hidden_size=16, intermediate_size=24,
@@ -169,7 +178,7 @@ class NormalizationTests(unittest.TestCase):
         with torch.no_grad():
             for layer in baseline.model.layers:
                 layer.taal.residual_gate.fill_(0.1)
-        prompt = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
+        prompt: Int[torch.Tensor, "1 9"] = torch.tensor([[1, 2, 3, 4, 5, 6, 7, 8, 9]])
         forced = [20, 20]
         metadata = {"tokenizer": "test", "tokenizer_revision": "test"}
         settings = {"seed": 42, "save_traces": True, "model": {"memory_read_scale": 1.0},

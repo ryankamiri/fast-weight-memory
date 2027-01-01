@@ -4,6 +4,7 @@ import random
 import time
 from pathlib import Path
 import modal
+from jaxtyping import Float
 import torch
 import torch.nn.functional as F
 from scripts import modal_j_forks as prev
@@ -72,7 +73,9 @@ def update(model, mem, opt, batch, weight):
             loss = loss + weight*js
         loss.backward()
         nll += ce.item()
-    norm = torch.nn.utils.clip_grad_norm_(mem.parameters(), 1., error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     before = [m.a.detach().clone() for m in mem.values()]
     opt.step()
     delta = [(v-m.a).detach().abs().max().item() for v,m in zip(before,mem.values())]

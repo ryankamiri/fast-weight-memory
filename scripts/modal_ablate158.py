@@ -2,6 +2,7 @@
 from scripts import modal_length157 as prev
 from scripts.modal_length157 import m,h,s,time,json,Path,modal
 from torch.nn import functional as F
+from jaxtyping import Int
 import torch
 NAME='taal-158-babilong-ablation'
 DIR=h.DIR.parent/'158_babilong_ablation'
@@ -35,7 +36,7 @@ def run(model,c,tok,ds,small=False):
             for r,(mat,banks),gate in h.batches(model,mem,recipe,c,rows):
                 recent,stable=captured
                 captured.clear()
-                q=h.tensor(model,[r['q']])
+                q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[r['q']])
                 sc,_=cp.features(model,q)
                 addr=(sc[:,-24:,0]*cp.temp).softmax(1)[:,None]@cp.address[q[:,-24:]]
                 def direction(matrix):

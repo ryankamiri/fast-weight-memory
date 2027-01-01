@@ -2,6 +2,7 @@
 import math
 import time
 
+from jaxtyping import Float
 import torch
 from torch.nn import functional as F
 
@@ -115,7 +116,7 @@ def inspect_model(model, tokenizer, selected, config=None, trainer_state=None, d
                 record = {'example_id': row['example_id'], 'split': item['split'], 'visibility': item['visibility'],
                           'tokens': token_statistics(logits, targets, digit_ids)}
                 if gradient_case:
-                    loss = F.cross_entropy(logits[1:8], targets[1:8])
+                    loss: Float[torch.Tensor, ""] = F.cross_entropy(logits[1:8], targets[1:8])
                     values = torch.autograd.grad(loss, tuple(parameters.values()), allow_unused=True)
                     # Preserve None semantics: Adam may otherwise update an unused parameter's old moments.
                     if any(value is None for value in values):

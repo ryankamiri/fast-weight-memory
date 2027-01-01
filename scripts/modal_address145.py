@@ -1,6 +1,7 @@
 """Matched single-record digit-order acquisition. Freeze memory during generation."""
 import json,math,time,random
 from pathlib import Path
+from jaxtyping import Float
 import torch,modal
 from torch.nn import functional as F
 from scripts import modal_curriculum143 as prior
@@ -67,10 +68,14 @@ def train_step(model,mem,opt,c,parts,i):
     stats=[]
     for group in parts:
         z,y=forward(model,mem,c,group)
-        ce=F.cross_entropy(z.flatten(0,1),y.flatten(),reduction='none').view_as(y)
+        ce: Float[torch.Tensor, "R S_target"] = F.cross_entropy(
+            z.flatten(0, 1), y.flatten(), reduction="none"
+        ).view_as(y)
         stats.append(torch.stack((ce[:,:-1].detach().mean(),ce[:,-1].detach().mean())))
         (ce.mean()/len(parts)).backward()
-    grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     nll,eos=torch.stack(stats).mean(0).tolist()
     change=(p-old).detach().abs().max().item()

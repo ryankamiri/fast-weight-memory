@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 from contextlib import nullcontext
 import copy
@@ -12,6 +14,7 @@ from typing import TypedDict
 
 from datasets import load_dataset
 from huggingface_hub import HfApi, hf_hub_download
+from jaxtyping import Float, Int, Shaped
 import torch
 from transformers import AutoTokenizer
 import yaml
@@ -59,7 +62,9 @@ class StateAuditExample(TypedDict):
     candidate_token_ids: list[int]
 
 
-def _map_optional(value, transform):
+def _map_optional(
+    value: Shaped[torch.Tensor, "B *axes"] | None, transform
+) -> Shaped[torch.Tensor, "B_out *axes"] | None:
     return None if value is None else transform(value)
 
 
@@ -88,7 +93,7 @@ def clone_memory_states(
     memory_states: NeuralMemoryStates,
     device: torch.device | str | None = None,
 ) -> NeuralMemoryStates:
-    def clone(value):
+    def clone(value: Shaped[torch.Tensor, "*axes"]) -> Shaped[torch.Tensor, "*axes"]:
         value = value.detach()
         if device is not None:
             value = value.to(device)
@@ -105,7 +110,7 @@ def select_memory_session(
     batch_index: int,
     device: torch.device | str | None = None,
 ) -> NeuralMemoryStates:
-    def select(value):
+    def select(value: Shaped[torch.Tensor, "B *axes"]) -> Shaped[torch.Tensor, "1 *axes"]:
         value = value[batch_index:batch_index + 1].detach()
         if device is not None:
             value = value.to(device)
@@ -649,7 +654,7 @@ def main():
         for batch in example_batches_by_prefix_length(missing, state_bank_batch_size):
             if all(prefix_store.contains(example) for example, _ in batch):
                 continue
-            batch_ids = torch.tensor(
+            batch_ids: Int[torch.Tensor, "B S"] = torch.tensor(
                 [prefix_ids for _, prefix_ids in batch], dtype=torch.long, device=device,
             )
             sampler = None
@@ -951,7 +956,7 @@ def main():
                     "generated_read_policy": "normal_unpatched",
                 }
             with timings.phase("scoring"):
-                logits = output.logits[0, -1].float()
+                logits: Float[torch.Tensor, "vocab_size"] = output.logits[0, -1].float()
                 if not logits.isfinite().all().item():
                     raise ValueError(f"Nonfinite logits: {example['example_id']}/{condition.name}")
                 swapped_target = int(swapped_example["target_token_id"])

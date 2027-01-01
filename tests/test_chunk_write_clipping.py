@@ -3,6 +3,7 @@ import copy
 from types import MethodType
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 
 from architectures.titans.configuration import NeuralMemoryConfig
@@ -29,9 +30,9 @@ class ChunkWriteClippingTests(unittest.TestCase):
                         memory.memory_mlp.requires_grad_(False)
                         reference = copy.deepcopy(memory)
                         reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
-                        x = torch.randn(B, 2 * C + 3, 4, requires_grad=True)
-                        y = x.detach().clone().requires_grad_(True)
-                        mask = torch.ones(B, x.shape[1], dtype=torch.bool)
+                        x: Float[torch.Tensor, "B 2*C+3 4"] = torch.randn(B, 2 * C + 3, 4, requires_grad=True)
+                        y: Float[torch.Tensor, "B 2*C+3 4"] = x.detach().clone().requires_grad_(True)
+                        mask: Bool[torch.Tensor, "B S"] = torch.ones(B, x.shape[1], dtype=torch.bool)
                         mask[:, 1::3] = False
                         if B == 2:
                             mask[1] = False  # A zero-write lane must have finite derivatives.
@@ -58,10 +59,10 @@ class ChunkWriteClippingTests(unittest.TestCase):
             state = memory.initial_state(2)
             events = []
             memory.trace_observer = lambda before, gradients, after, *args: events.append((gradients, after))
-            inputs = torch.randn(2, C, 4)
-            keys = torch.randn(2, C, 4)
-            values = 100 * torch.randn(2, C, 4)
-            mask = torch.ones(2, C, dtype=torch.bool)
+            inputs: Float[torch.Tensor, "2 C 4"] = torch.randn(2, C, 4)
+            keys: Float[torch.Tensor, "2 C 4"] = torch.randn(2, C, 4)
+            values: Float[torch.Tensor, "2 C 4"] = 100 * torch.randn(2, C, 4)
+            mask: Bool[torch.Tensor, "2 C"] = torch.ones(2, C, dtype=torch.bool)
             complete = memory._update(state, inputs, keys, values, mask)
             norm = torch.cat([g.flatten(1) for g in complete.momentum.values()], dim=1).norm(dim=1)
             torch.testing.assert_close(norm, torch.full_like(norm, 0.01))
@@ -77,7 +78,7 @@ class ChunkWriteClippingTests(unittest.TestCase):
                 torch.testing.assert_close(complete.momentum[name], streamed.momentum[name])
 
     def test_qwen_clipped_chunks_match_training_and_cached_decode(self):
-        ids = torch.tensor([list(range(1, 12)) + [39]])
+        ids: Int[torch.Tensor, "1 12"] = torch.tensor([list(range(1, 12)) + [39]])
         for C in (4, 8):
             model = TaalQwen3ForCausalLM(TaalQwen3CausalLMTests().config(
                 num_hidden_layers=2, memory_chunk_size=C, memory_max_write_grad_norm=1e-5,

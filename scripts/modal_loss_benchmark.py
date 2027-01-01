@@ -17,7 +17,7 @@ from pathlib import Path
 import statistics
 import time
 
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int, UInt8
 import modal
 import torch
 from torch import nn
@@ -53,7 +53,9 @@ ATOL = 1e-5
 RTOL = 1.3e-6
 
 
-def validate_inputs(head, hidden, labels, eos_token_id, eos_weight):
+def validate_inputs(
+    head, hidden: Float[torch.Tensor, "N D_model"], labels: Int[torch.Tensor, "B S"], eos_token_id, eos_weight
+) -> tuple[Int[torch.Tensor, "N"], int]:
     if not math.isfinite(eos_weight) or eos_weight < 0:
         raise ValueError("EOS weight must be finite and nonnegative")
     if head.bias is not None:
@@ -62,7 +64,7 @@ def validate_inputs(head, hidden, labels, eos_token_id, eos_weight):
         raise ValueError("Hidden rows must match shifted labels")
     if hidden.shape[1] != head.in_features or not 0 <= eos_token_id < head.out_features:
         raise ValueError("Hidden width or EOS ID differs from the LM head")
-    targets = labels[:, 1:].reshape(-1).to(hidden.device)
+    targets: Int[torch.Tensor, "N"] = labels[:, 1:].reshape(-1).to(hidden.device)
     count = int((targets != -100).sum())
     if count == 0:
         raise ValueError("At least one supervised target is required")
@@ -85,8 +87,8 @@ def supervised_row_loss(
         raise ValueError("eos_weight must be finite and nonnegative")
     if eos_weight != 1.0 and eos_token_id is None:
         raise ValueError("EOS weighting requires an EOS token ID")
-    supervised = targets != -100
-    original_count = supervised.sum()
+    supervised: Bool[torch.Tensor, "N"] = targets != -100
+    original_count: Int[torch.Tensor, ""] = supervised.sum()
     if not bool(original_count):
         raise ValueError("Next-token loss requires at least one supervised target")
 
@@ -95,7 +97,7 @@ def supervised_row_loss(
     if eos_weight == 0:
         supervised = supervised & (targets != eos_token_id)
     if not bool(supervised.any()):
-        zero = hidden_states.sum() * 0 + lm_head.weight[0, 0] * 0
+        zero: Float[torch.Tensor, ""] = hidden_states.sum() * 0 + lm_head.weight[0, 0] * 0
         if lm_head.bias is not None:
             zero = zero + lm_head.bias[0] * 0
         return zero
@@ -104,14 +106,14 @@ def supervised_row_loss(
     # supervised rows first avoids vocabulary projections for the prompt.
     predicted_states: Float[torch.Tensor, "N_supervised D_model"] = hidden_states[supervised]
     predicted_targets: Int[torch.Tensor, "N_supervised"] = targets[supervised]
-    class_weights = None
+    class_weights: Float[torch.Tensor, "vocab_size"] | None = None
     if eos_weight not in (0.0, 1.0) and bool((predicted_targets == eos_token_id).any()):
         class_weights = torch.ones(lm_head.out_features, device=hidden_states.device, dtype=torch.float32)
         class_weights[eos_token_id] = eos_weight
     if hidden_states.is_cuda:
         if LigerFusedLinearCrossEntropyLoss is None:
             raise ImportError("CUDA loss requires Liger.")
-        summed_loss = LigerFusedLinearCrossEntropyLoss(
+        summed_loss: Float[torch.Tensor, ""] = LigerFusedLinearCrossEntropyLoss(
             ce_weight=class_weights, reduction="sum", accum_dtype=torch.float32,
         )(
             lm_head.weight,
@@ -127,21 +129,27 @@ def supervised_row_loss(
 
 
 
-def legacy_subtractive_loss(lm_head, hidden_states, labels, eos_token_id=None, eos_weight=1.0):
+def legacy_subtractive_loss(
+    lm_head,
+    hidden_states: Float[torch.Tensor, "N D_model"],
+    labels: Int[torch.Tensor, "B S"],
+    eos_token_id=None,
+    eos_weight=1.0,
+) -> Float[torch.Tensor, ""]:
     """Frozen pre-optimization implementation for historical A/B replay only."""
-    targets = labels[:, 1:].reshape(-1).to(hidden_states.device)
+    targets: Int[torch.Tensor, "N"] = labels[:, 1:].reshape(-1).to(hidden_states.device)
     if not math.isfinite(eos_weight) or eos_weight < 0:
         raise ValueError("eos_weight must be finite and nonnegative")
     if eos_weight != 1.0:
         if eos_token_id is None:
             raise ValueError("EOS weighting requires an EOS token ID")
-        base_loss = legacy_subtractive_loss(lm_head, hidden_states, labels)
-        eos_mask = labels == eos_token_id
-        eos_count = (targets == eos_token_id).sum()
+        base_loss: Float[torch.Tensor, ""] = legacy_subtractive_loss(lm_head, hidden_states, labels)
+        eos_mask: Bool[torch.Tensor, "B S"] = labels == eos_token_id
+        eos_count: Int[torch.Tensor, ""] = (targets == eos_token_id).sum()
         if not bool(eos_count):
             return base_loss
-        eos_labels = labels.masked_fill(~eos_mask, -100)
-        eos_loss = legacy_subtractive_loss(lm_head, hidden_states, eos_labels)
+        eos_labels: Int[torch.Tensor, "B S"] = labels.masked_fill(~eos_mask, -100)
+        eos_loss: Float[torch.Tensor, ""] = legacy_subtractive_loss(lm_head, hidden_states, eos_labels)
         return base_loss + (eos_weight - 1.0) * eos_loss * eos_count / (targets != -100).sum()
     if hidden_states.is_cuda:
         if LigerFusedLinearCrossEntropyLoss is None:
@@ -160,37 +168,44 @@ def replay_loss(
 ) -> Float[torch.Tensor, ""]:
     if path not in PATHS:
         raise ValueError(f"Unknown loss path: {path}")
+    targets: Int[torch.Tensor, "N"]
     targets, original_count = validate_inputs(head, hidden, labels, eos_token_id, eos_weight)
     if path == "current_subtractive":
         return legacy_subtractive_loss(head, hidden, labels, eos_token_id, eos_weight)
 
     if path == "dense_supervised":
-        supervised = targets != -100
+        supervised: Bool[torch.Tensor, "N"] = targets != -100
         logits: Float[torch.Tensor, "N_supervised V"] = head(hidden[supervised]).float()
-        losses = F.cross_entropy(logits, targets[supervised], reduction="none")
-        coefficients = torch.where(targets[supervised] == eos_token_id, eos_weight, 1.0)
+        losses: Float[torch.Tensor, "N_supervised"] = F.cross_entropy(
+            logits, targets[supervised], reduction="none"
+        )
+        coefficients: Float[torch.Tensor, "N_supervised"] = torch.where(
+            targets[supervised] == eos_token_id, eos_weight, 1.0
+        )
         return (losses * coefficients).sum() / original_count
 
     # Masking EOS removes its gradient directly; dividing by the original count
     # preserves (sum(answer losses) + w * sum(EOS losses)) / (answers + EOS).
-    fused_targets = targets.masked_fill(targets == eos_token_id, -100) if eos_weight == 0 else targets
-    active = fused_targets != -100
+    fused_targets: Int[torch.Tensor, "N_fused"] = (
+        targets.masked_fill(targets == eos_token_id, -100) if eos_weight == 0 else targets
+    )
+    active: Bool[torch.Tensor, "N"] = fused_targets != -100
     if not bool(active.any()):
         # An all-EOS, weight-zero objective is identically zero. Keep both
         # gradient paths connected without calling an all-ignored CE kernel.
         return hidden.reshape(-1)[0] * 0 + head.weight.reshape(-1)[0] * 0
-    fused_hidden = hidden
+    fused_hidden: Float[torch.Tensor, "N_fused D_model"] = hidden
     if path == "supervised_fused":
         fused_hidden = hidden[active]
         fused_targets = fused_targets[active]
-    class_weights = None
+    class_weights: Float[torch.Tensor, "vocab_size"] | None = None
     if eos_weight not in (0.0, 1.0) and bool((fused_targets == eos_token_id).any()):
         class_weights = torch.ones(head.out_features, dtype=hidden.dtype, device=hidden.device)
         class_weights[eos_token_id] = eos_weight
     if hidden.is_cuda:
         if LigerFusedLinearCrossEntropyLoss is None:
             raise ImportError("CUDA replay requires the pinned Liger package")
-        summed = LigerFusedLinearCrossEntropyLoss(
+        summed: Float[torch.Tensor, ""] = LigerFusedLinearCrossEntropyLoss(
             ce_weight=class_weights, reduction="sum", accum_dtype=torch.float32,
         )(head.weight, fused_hidden, fused_targets)
     else:
@@ -199,10 +214,10 @@ def replay_loss(
     return summed / original_count
 
 
-def label_cases(labels, eos_token_id):
-    supervised = labels != -100
-    shifted = labels[:, 1:]
-    answer_ids = shifted[(shifted != -100) & (shifted != eos_token_id)]
+def label_cases(labels: Int[torch.Tensor, "B S"], eos_token_id):
+    supervised: Bool[torch.Tensor, "B S"] = labels != -100
+    shifted: Int[torch.Tensor, "B S-1"] = labels[:, 1:]
+    answer_ids: Int[torch.Tensor, "N_answer"] = shifted[(shifted != -100) & (shifted != eos_token_id)]
     if answer_ids.numel() == 0:
         raise ValueError("The actual replay example needs an answer as well as EOS")
     if not bool((labels[:, 1:] == eos_token_id).any()):
@@ -224,18 +239,26 @@ def finite_number(value):
     return number if math.isfinite(number) else None
 
 
-def measure_loss(path, head, hidden, labels, eos_token_id, eos_weight, capture=True):
-    values = hidden.detach().clone().requires_grad_(True)
+def measure_loss(
+    path,
+    head,
+    hidden: Float[torch.Tensor, "N D_model"],
+    labels: Int[torch.Tensor, "B S"],
+    eos_token_id,
+    eos_weight,
+    capture=True,
+):
+    values: Float[torch.Tensor, "N D_model"] = hidden.detach().clone().requires_grad_(True)
     head.zero_grad(set_to_none=True)
     parameters = (values, head.weight) if head.weight.requires_grad else (values,)
     synchronize(values.device)
     if values.is_cuda:
         torch.cuda.reset_peak_memory_stats(values.device)
     started = time.perf_counter()
-    loss = replay_loss(path, head, values, labels, eos_token_id, eos_weight)
+    loss: Float[torch.Tensor, ""] = replay_loss(path, head, values, labels, eos_token_id, eos_weight)
     synchronize(values.device)
     forward_done = time.perf_counter()
-    gradients = torch.autograd.grad(loss, parameters)
+    gradients: tuple[Float[torch.Tensor, "*param"], ...] = torch.autograd.grad(loss, parameters)
     synchronize(values.device)
     finished = time.perf_counter()
     record = {
@@ -250,9 +273,9 @@ def measure_loss(path, head, hidden, labels, eos_token_id, eos_weight, capture=T
         captured = {"loss": loss.detach().cpu(), "hidden_gradient": gradients[0].detach().cpu()}
         if len(gradients) == 2:
             captured["head_gradient"] = gradients[1].detach().cpu()
-        targets = labels[:, 1:].reshape(-1).cpu()
+        targets: Int[torch.Tensor, "N"] = labels[:, 1:].reshape(-1).cpu()
         for name, mask in (("eos", targets == eos_token_id), ("ignored", targets == -100)):
-            selected = captured["hidden_gradient"][mask]
+            selected: Float[torch.Tensor, "N_selected D_model"] = captured["hidden_gradient"][mask]
             record[f"{name}_gradient_nonzero_elements"] = int(selected.count_nonzero())
             record[f"{name}_gradient_max_absolute"] = finite_number(selected.abs().max()) if selected.numel() else 0.0
         record["exact_zero_gradient_passed"] = (
@@ -266,13 +289,16 @@ def measure_loss(path, head, hidden, labels, eos_token_id, eos_weight, capture=T
     return record, captured
 
 
-def compare_tensors(actual, expected):
+def compare_tensors(
+    actual: dict[str, Float[torch.Tensor, "*axes"]],
+    expected: dict[str, Float[torch.Tensor, "*axes"]],
+):
     comparisons = {}
     for name, reference in expected.items():
         candidate = actual[name]
         # The head is large; accumulate norms in FP64 without storing two full
         # FP64 copies of its vocabulary-by-hidden gradient simultaneously.
-        difference = candidate - reference
+        difference: Float[torch.Tensor, "*axes"] = candidate - reference
         finite = bool(torch.isfinite(candidate).all() and torch.isfinite(reference).all())
         reference_norm = float(torch.linalg.vector_norm(reference, dtype=torch.float64))
         comparisons[name] = {
@@ -285,7 +311,16 @@ def compare_tensors(actual, expected):
     return {"passed": all(row["passed"] for row in comparisons.values()), "tensors": comparisons}
 
 
-def replay_benchmark(head, hidden, labels, eos_token_id, output, repeats=3, warmup=1, commit=None):
+def replay_benchmark(
+    head,
+    hidden: Float[torch.Tensor, "N D_model"],
+    labels: Int[torch.Tensor, "B S"],
+    eos_token_id,
+    output,
+    repeats=3,
+    warmup=1,
+    commit=None,
+):
     if repeats < 1 or warmup < 0:
         raise ValueError("Need measured trials and a nonnegative warmup count")
     output.mkdir(parents=True, exist_ok=True)
@@ -304,7 +339,7 @@ def replay_benchmark(head, hidden, labels, eos_token_id, output, repeats=3, warm
             head.weight.requires_grad_(trainable)
             for case, case_labels in label_cases(labels, eos_token_id).items():
                 for eos_weight in summary["weights"]:
-                    targets = case_labels[:, 1:]
+                    targets: Int[torch.Tensor, "B S-1"] = case_labels[:, 1:]
                     group = {"case": case, "eos_weight": eos_weight, "head_trainable": trainable,
                              "supervised_tokens": int((targets != -100).sum()),
                              "eos_tokens": int((targets == eos_token_id).sum())}
@@ -355,12 +390,14 @@ def replay_benchmark(head, hidden, labels, eos_token_id, output, repeats=3, warm
 
 def capture_fixture(model, row, output):
     device = model.lm_head.weight.device
-    inputs = torch.tensor([row["input_ids"]], device=device)
-    labels = torch.tensor([row["labels"]], device=device)
+    inputs: Int[torch.Tensor, "1 S"] = torch.tensor([row["input_ids"]], device=device)
+    labels: Int[torch.Tensor, "B S"] = torch.tensor([row["labels"]], device=device)
     model.train()
     with torch.no_grad():
         result = model.model(input_ids=inputs, use_cache=False)
-        hidden = result.last_hidden_state[:, :-1].reshape(-1, model.config.hidden_size).detach().clone()
+        hidden: Float[torch.Tensor, "S-1 D_model"] = (
+            result.last_hidden_state[:, :-1].reshape(-1, model.config.hidden_size).detach().clone()
+        )
     if not bool(torch.isfinite(hidden).all()):
         raise ValueError("Actual Qwen hidden fixture is non-finite")
     head = model.lm_head
@@ -422,7 +459,7 @@ def run_model_loss_comparison(model, config, loader, checkpoint, output, repetit
                     if loader.dataset.cursor >= len(loader.dataset.rows):
                         raise ValueError("Select a checkpoint whose next row is inside its epoch")
                     row = loader.dataset.rows[loader.dataset.cursor]
-                    loader_rng = loader.generator.get_state()
+                    loader_rng: UInt8[torch.Tensor, "N_rng"] = loader.generator.get_state()
                     batch = next(iter(loader))
                     loader.generator.set_state(loader_rng)
                     if any(not torch.equal(batch[name], torch.tensor([row[name]])) for name in ("input_ids", "labels")):

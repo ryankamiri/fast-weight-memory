@@ -1,5 +1,6 @@
 import unittest
 
+from jaxtyping import Bool, Float
 import torch
 from transformers.models.qwen3.configuration_qwen3 import Qwen3Config
 from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer
@@ -46,7 +47,7 @@ class TaalQwen3DecoderLayerTests(unittest.TestCase):
         self.assertTrue(all(name.startswith("taal.") for name in missing))
         self.assertEqual(unexpected, [])
 
-        hidden_states = torch.randn(2, 3, 16)
+        hidden_states: Float[torch.Tensor, "2 3 16"] = torch.randn(2, 3, 16)
         position_embeddings = (
             torch.randn(2, 3, 4),
             torch.randn(2, 3, 4),
@@ -70,12 +71,12 @@ class TaalQwen3DecoderLayerTests(unittest.TestCase):
             layer_idx=0,
             taal_config=self.taal_config,
         ).eval()
-        hidden_states = torch.randn(1, 2, 16)
+        hidden_states: Float[torch.Tensor, "1 2 16"] = torch.randn(1, 2, 16)
         position_embeddings = (
             torch.randn(1, 2, 4),
             torch.randn(1, 2, 4),
         )
-        write_mask = torch.tensor([[True, False]])
+        write_mask: Bool[torch.Tensor, "1 2"] = torch.tensor([[True, False]])
 
         with torch.no_grad():
             _, first_state = layer(

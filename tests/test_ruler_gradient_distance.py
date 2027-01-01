@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 
+from jaxtyping import UInt8
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
@@ -100,7 +101,7 @@ class RulerGradientDistanceTests(unittest.TestCase):
         self.assertGreaterEqual(conditions['far_evicted'][0]['metadata']['verified_gap_tokens'], 256)
         before_model = copy.deepcopy(model.state_dict())
         before_state = copy.deepcopy(state)
-        rng = torch.get_rng_state().clone()
+        rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state().clone()
         model.eval()
         with TemporaryDirectory() as directory:
             result = diagnose(model, tokenizer, config, state, conditions, directory)

@@ -41,17 +41,17 @@ class TokenUpdateControls:
 
 def clip_write_gradient(result: ChunkGradientResult, maximum: float) -> ChunkGradientResult:
     """Bound the fresh Titans write per session; retain its outer training graph."""
-    squared_norms = []
+    squared_norms: list[Float[torch.Tensor, "B"]] = []
     for gradient in result.chunk_gradients.values():
         squared_norms.append(gradient.double().flatten(1).square().sum(1))
     # Clamp before sqrt so zero writes have a finite backward derivative.
     norm: Float[torch.Tensor, "B"] = torch.stack(squared_norms).sum(0).clamp_min(1e-60).sqrt()
     scale: Float[torch.Tensor, "B"] = (maximum / norm).clamp(max=1).float()
-    gradients = {}
+    gradients: dict[str, Float32[torch.Tensor, "B ..."]] = {}
     for name, gradient in result.chunk_gradients.items():
         shape = (gradient.shape[0],) + (1,) * (gradient.ndim - 1)
         gradients[name] = gradient * scale.reshape(shape)
-    token_gradients = None
+    token_gradients: dict[str, Float32[torch.Tensor, "B C ..."]] | None = None
     if result.token_gradients is not None:
         token_gradients = {}
         for name, gradient in result.token_gradients.items():
@@ -77,7 +77,9 @@ class MemoryMLP(nn.Module):
         self.normalization_eps = normalization_eps
         self.read_layernorm = read_layernorm
         self.norm_residual = norm_residual
-        self.norm_gamma = nn.Parameter(torch.zeros(dim)) if norm_learned_scale else None
+        self.norm_gamma: Float[torch.Tensor, "D"] | None = (
+            nn.Parameter(torch.zeros(dim)) if norm_learned_scale else None
+        )
 
     def forward(
         self,
@@ -86,8 +88,8 @@ class MemoryMLP(nn.Module):
         return_intermediates: bool = False,
     ) -> MemoryMLPResult:
         """Evaluate M(keys) with current fast weights, or initial weights if omitted."""
-        keys_by_layer = None
-        values_before_silu = None
+        keys_by_layer: list[Float[torch.Tensor, "*B D"]] | None = None
+        values_before_silu: list[Float[torch.Tensor, "*B D"]] | None = None
         if return_intermediates:
             keys_by_layer = []
             values_before_silu = []
@@ -100,7 +102,7 @@ class MemoryMLP(nn.Module):
         operation = "write" if return_intermediates else "read"
         for layer_index, layer in enumerate(self.layers):
             if weights is None:
-                weight = layer.weight
+                weight: Float[torch.Tensor, "*batch D D"] = layer.weight
             else:
                 weight = weights[f"layers.{layer_index}.weight"]
             if keys_by_layer is not None:
@@ -124,8 +126,8 @@ class MemoryMLP(nn.Module):
                 if timer is not None:
                     timer(f"{operation}_mlp_silu", perf_counter() - tic)
 
-        normalized_values = None
-        inverse_std = None
+        normalized_values: Float[torch.Tensor, "*B D"] | None = None
+        inverse_std: Float[torch.Tensor, "*B 1"] | None = None
         if self.output_layernorm or (self.read_layernorm and not return_intermediates):
             # Normalize the MLP result before the optional fast scale and input residual.
             normalized_values = F.layer_norm(
@@ -137,7 +139,9 @@ class MemoryMLP(nn.Module):
                 ).rsqrt()
             layer_keys = normalized_values
             if self.norm_gamma is not None:
-                gamma = self.norm_gamma if weights is None else weights["norm_gamma"]
+                gamma: Float[torch.Tensor, "*batch D"] = (
+                    self.norm_gamma if weights is None else weights["norm_gamma"]
+                )
                 if gamma.ndim == layer_keys.ndim - 1:
                     gamma = gamma.unsqueeze(-2)
                 layer_keys = layer_keys * (1.0 + gamma)
@@ -309,7 +313,7 @@ class NeuralMemory(nn.Module):
                 weights=weights,
                 return_intermediates=True,
             )
-            predicted_values: Float32[torch.Tensor, "B C D"] = result.predicted_values
+            predicted_values: Float[torch.Tensor, "B C D"] = result.predicted_values
             assert result.keys_by_layer is not None
             assert result.values_before_silu is not None
             if timer is not None:
@@ -319,7 +323,7 @@ class NeuralMemory(nn.Module):
             # Differentiate Eq. (12) with our theta_t / D scaling:
             # dL/d(v_hat_t) = (2 theta_t / D) * (v_hat_t - v_t).
             # This is the value prediction error's derivative, not a weight update.
-            value_gradient: Float32[torch.Tensor, "B C D"] = (
+            value_gradient: Float[torch.Tensor, "B C D"] = (
                 (2.0 / D)
                 * (predicted_values - values)
                 * write_strength.unsqueeze(-1)  # B C -> B C 1, broadcast over D.
@@ -328,16 +332,16 @@ class NeuralMemory(nn.Module):
                 timer("write_loss", perf_counter() - tic)
 
             tic = perf_counter() if timer is not None else 0.0
-            weight_gradients = {}
-            token_gradients = {}
+            weight_gradients: dict[str, Float32[torch.Tensor, "B ..."]] = {}
+            token_gradients: dict[str, Float32[torch.Tensor, "B C ..."]] = {}
             if self.config.mlp_output_layernorm:
                 assert result.normalized_values is not None
                 assert result.inverse_std is not None
                 # LN backward: dL/dz = r * (dL/dy - mean(dL/dy) - y * mean(y * dL/dy)).
                 # Means reduce D only; keeping this differentiable preserves outer training.
-                normalized_values = result.normalized_values
+                normalized_values: Float[torch.Tensor, "B C D"] = result.normalized_values
                 if self.memory_mlp.norm_gamma is not None:
-                    gamma_gradient = value_gradient * normalized_values
+                    gamma_gradient: Float[torch.Tensor, "B C D"] = value_gradient * normalized_values
                     weight_gradients["norm_gamma"] = gamma_gradient.sum(dim=1)
                     if trace_tokens:
                         token_gradients["norm_gamma"] = gamma_gradient
@@ -349,7 +353,7 @@ class NeuralMemory(nn.Module):
                 )
             for layer_index in reversed(range(self.config.depth)):
                 name = f"layers.{layer_index}.weight"
-                layer_keys: Float32[torch.Tensor, "B C D"] = (
+                layer_keys: Float[torch.Tensor, "B C D"] = (
                     result.keys_by_layer[layer_index]
                 )
                 # Chain rule for z^(l) = W^(l) k^(l):
@@ -375,14 +379,14 @@ class NeuralMemory(nn.Module):
                     weight: Float32[torch.Tensor, "B D D"] = weights[name]
                     # (B C D) @ (B D D) -> (B C D).
                     operation_started = perf_counter() if timer is not None else 0.0
-                    key_gradient: Float32[torch.Tensor, "B C D"] = value_gradient @ weight
+                    key_gradient: Float[torch.Tensor, "B C D"] = value_gradient @ weight
                     if timer is not None:
                         timer("write_key_gradient", perf_counter() - operation_started)
                     operation_started = perf_counter() if timer is not None else 0.0
-                    linear_values: Float32[torch.Tensor, "B C D"] = (
+                    linear_values: Float[torch.Tensor, "B C D"] = (
                         result.values_before_silu[layer_index - 1]
                     )
-                    sigmoid: Float32[torch.Tensor, "B C D"] = linear_values.sigmoid()
+                    sigmoid: Float[torch.Tensor, "B C D"] = linear_values.sigmoid()
                     # Then dL/dz^(l-1) = dL/dk^(l) * SiLU'(z^(l-1)).
                     # SiLU'(z) = sigmoid(z) * (1 + z * (1 - sigmoid(z))).
                     value_gradient = (
@@ -454,8 +458,8 @@ class NeuralMemory(nn.Module):
         )
         if self.config.max_write_grad_norm is not None and self.config.chunk_size == 1:
             gradient_result = clip_write_gradient(gradient_result, self.config.max_write_grad_norm)
-        chunk_gradient = gradient_result.chunk_gradients
-        token_gradients = gradient_result.token_gradients
+        chunk_gradient: dict[str, Float32[torch.Tensor, "B ..."]] = gradient_result.chunk_gradients
+        token_gradients: dict[str, Float32[torch.Tensor, "B C ..."]] | None = gradient_result.token_gradients
         if timer is not None:
             timer("gradient_call_total", perf_counter() - tic)
         if not self.updates_enabled:
@@ -539,12 +543,12 @@ class NeuralMemory(nn.Module):
         # Titans Eq. (14): S_t = eta_t S_{t-1} - theta_t * grad ell.
         # momentum_retention = eta_t; chunk_gradient already includes theta_t
         # and our 1/D normalization, so do not multiply write_strength again.
-        next_momentum = {}
-        next_weights = {}
+        next_momentum: dict[str, Float32[torch.Tensor, "B ..."]] = {}
+        next_weights: dict[str, Float32[torch.Tensor, "B ..."]] = {}
         for name, weight in state.weights.items():
             control_shape = (B,) + (1,) * (weight.ndim - 1)
-            eta = momentum_retention.reshape(control_shape)
-            alpha = forget.reshape(control_shape)
+            eta: Float32[torch.Tensor, "B *singleton"] = momentum_retention.reshape(control_shape)
+            alpha: Float32[torch.Tensor, "B *singleton"] = forget.reshape(control_shape)
             next_momentum[name] = eta * state.momentum[name] - chunk_gradient[name]
             next_weights[name] = (1.0 - alpha) * weight + next_momentum[name]
         if timer is not None:
@@ -595,7 +599,7 @@ class NeuralMemory(nn.Module):
     ) -> tuple[Float[torch.Tensor, "B C D"], NeuralMemoryState]:
         _, C, _ = queries.shape
         # _update returns a new state, so this remains the pre-update snapshot.
-        previous_weights = state.weights
+        previous_weights: dict[str, Float32[torch.Tensor, "B ..."]] = state.weights
         reaches_chunk_boundary = (
             state.pending_count + C == self.config.chunk_size
         )
@@ -604,7 +608,9 @@ class NeuralMemory(nn.Module):
         else:
             state = self._update(state, inputs, keys, values, write_mask, controls)
 
-        read_requests = []
+        read_requests: list[
+            tuple[dict[str, Float32[torch.Tensor, "B ..."]], Float[torch.Tensor, "B C_read D"]]
+        ] = []
         if reaches_chunk_boundary:
             # Earlier tokens read the previous completed chunk state. The token
             # at this chunk boundary can read the newly completed update.
@@ -620,13 +626,13 @@ class NeuralMemory(nn.Module):
             tic = perf_counter() if timer is not None else 0.0
             # Titans Eq. (15): y_t = M*(q_t), without adjusting weights.
             # Keep queries/reads B x C_read x D and fast weights B x D x D.
-            result = self.memory_mlp(read_queries.float(), weights=read_weights)
+            result: MemoryMLPResult = self.memory_mlp(read_queries.float(), weights=read_weights)
             if timer is not None:
                 timer("read_execution", perf_counter() - tic)
             outputs.append(result.predicted_values)
 
         tic = perf_counter() if timer is not None else 0.0
-        output = torch.cat(outputs, dim=1).to(output_dtype)
+        output: Float[torch.Tensor, "B C D"] = torch.cat(outputs, dim=1).to(output_dtype)
         if timer is not None:
             timer("per_chunk_output_assembly", perf_counter() - tic)
         return output, state
@@ -699,6 +705,7 @@ class NeuralMemory(nn.Module):
         # Finish a memory chunk carried over from an earlier forward call.
         if state.pending_count > 0:
             end = min(sequence_length, C - state.pending_count)
+            output: Float[torch.Tensor, "B C D"]
             output, state = self._process_chunk(
                 state,
                 queries[:, start:end],
@@ -811,7 +818,7 @@ class NeuralMemory(nn.Module):
         if timer is not None:
             timer("conv_history_state_construction", perf_counter() - tic)
         tic = perf_counter() if timer is not None else 0.0
-        result = torch.cat(outputs, dim=1)
+        result: Float[torch.Tensor, "B S D"] = torch.cat(outputs, dim=1)
         if timer is not None:
             timer("sequence_output_concatenation", perf_counter() - tic)
         return result, state

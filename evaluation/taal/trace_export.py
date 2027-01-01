@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
+from jaxtyping import Bool, Float
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.state import TaalModelState
@@ -24,11 +25,13 @@ from evaluation.taal.trace_contract import (
 )
 
 
-def _parameter_norm(parameters: dict[str, torch.Tensor]) -> torch.Tensor:
+def _parameter_norm(parameters: dict[str, Float[torch.Tensor, "*param"]]) -> Float[torch.Tensor, ""]:
     return torch.stack([value.float().square().sum() for value in parameters.values()]).sum().sqrt()
 
 
-def _difference_norm(left: dict[str, torch.Tensor], right: dict[str, torch.Tensor]) -> torch.Tensor:
+def _difference_norm(
+    left: dict[str, Float[torch.Tensor, "*param"]], right: dict[str, Float[torch.Tensor, "*param"]]
+) -> Float[torch.Tensor, ""]:
     return torch.stack([
         (left[name].float() - right[name].float()).square().sum()
         for name in left
@@ -38,7 +41,7 @@ def _difference_norm(left: dict[str, torch.Tensor], right: dict[str, torch.Tenso
 @dataclass(frozen=True)
 class _TraceBlock:
     recorder: "_LayerRecorder"
-    values: torch.Tensor
+    values: Float[torch.Tensor, "N_metrics"]
     cursor: int
     segment_index: int
     persistent_count: int
@@ -105,11 +108,11 @@ class _LayerRecorder:
         self._reads: list[ReadEvent] = []
         self._prefixes: list[InternalPrefix] = []
         self._active = False
-        self._prefix_start: dict[str, torch.Tensor] | None = None
-        self._pending_writes: list[torch.Tensor] = []
+        self._prefix_start: dict[str, Float[torch.Tensor, "*param"]] | None = None
+        self._pending_writes: list[Float[torch.Tensor, "7"]] = []
         self._pending_boundaries: list[bool] = []
         self._updates_enabled = True
-        self._pending_prefix_change: torch.Tensor | None = None
+        self._pending_prefix_change: Float[torch.Tensor, ""] | None = None
 
     def begin_call(self, *, text_length: int, persistent_count: int) -> None:
         if text_length < 1 or persistent_count < 0:
@@ -131,10 +134,10 @@ class _LayerRecorder:
     def record_write(
         self,
         before: NeuralMemoryState,
-        token_gradients: dict[str, torch.Tensor],
+        token_gradients: dict[str, Float[torch.Tensor, "1 C *param"]],
         after: NeuralMemoryState,
-        write_mask: torch.Tensor,
-        write_strength: torch.Tensor,
+        write_mask: Bool[torch.Tensor, "1 C"],
+        write_strength: Float[torch.Tensor, "1 C"],
         *,
         updates_enabled: bool = True,
     ) -> None:
@@ -146,30 +149,36 @@ class _LayerRecorder:
             raise ValueError("TaaL trace export currently requires one session per batch")
         if self._write_index + C > self._persistent_count + self._text_length:
             raise RuntimeError("More writes than memory input tokens")
-        old = {name: value[0].detach() for name, value in before.weights.items()}
-        new = {name: value[0].detach() for name, value in after.weights.items()}
+        old: dict[str, Float[torch.Tensor, "*param"]] = {
+            name: value[0].detach() for name, value in before.weights.items()
+        }
+        new: dict[str, Float[torch.Tensor, "*param"]] = {
+            name: value[0].detach() for name, value in after.weights.items()
+        }
         committed = after.pending_count == 0
         for token_index in range(C):
             index = self._write_index
             internal = index < self._persistent_count
             boundary = updates_enabled and committed and token_index == C - 1
-            grad = {
+            grad: dict[str, Float[torch.Tensor, "*param"]] = {
                 name: value[0, token_index].detach()
                 for name, value in token_gradients.items()
             }
             if internal and index == 0:
                 self._prefix_start = {name: value.clone() for name, value in old.items()}
             with torch.no_grad():
-                proposed = _parameter_norm(grad)
-                previous = _parameter_norm(old)
-                net = _difference_norm(new, old) if boundary else proposed.new_zeros(())
+                proposed: Float[torch.Tensor, ""] = _parameter_norm(grad)
+                previous: Float[torch.Tensor, ""] = _parameter_norm(old)
+                net: Float[torch.Tensor, ""] = (
+                    _difference_norm(new, old) if boundary else proposed.new_zeros(())
+                )
                 if self.chunk_size == 1:
-                    other = torch.stack([
+                    other: Float[torch.Tensor, ""] = torch.stack([
                         (new[name].float() - old[name].float() + grad[name].float())
                         .square().sum()
                         for name in old
                     ]).sum().sqrt()
-                    dot = torch.stack([
+                    dot: Float[torch.Tensor, ""] = torch.stack([
                         (-grad[name].float() * (new[name].float() - old[name].float())).sum()
                         for name in old
                     ]).sum()
@@ -192,7 +201,7 @@ class _LayerRecorder:
             self._pending_boundaries.append(boundary)
             if internal and index + 1 == self._persistent_count:
                 assert self._prefix_start is not None
-                end_weights = new if boundary else old
+                end_weights: dict[str, Float[torch.Tensor, "*param"]] = new if boundary else old
                 self._pending_prefix_change = _difference_norm(
                     end_weights, self._prefix_start
                 )
@@ -201,26 +210,26 @@ class _LayerRecorder:
 
     def record_reads(
         self,
-        incoming: torch.Tensor,
-        injection: torch.Tensor,
+        incoming: Float[torch.Tensor, "1 S D_model"],
+        injection: Float[torch.Tensor, "1 S D_model"],
         read_scale: float,
-        residual_gate: torch.Tensor,
+        residual_gate: Float[torch.Tensor, ""],
     ) -> None:
         if not self._active or self._write_index != self._persistent_count + self._text_length:
             raise RuntimeError("TaaL read/write trace lengths disagree")
         with torch.no_grad():
-            write_metrics = torch.stack(self._pending_writes)
-            incoming_norms = incoming[0].detach().float().norm(dim=-1)
-            injected_norms = injection[0].detach().float().norm(dim=-1)
-            magnitudes = torch.stack((incoming_norms, injected_norms), dim=-1)
-            parts = [write_metrics.reshape(-1), magnitudes.reshape(-1),
+            write_metrics: Float[torch.Tensor, "N_memory 7"] = torch.stack(self._pending_writes)
+            incoming_norms: Float[torch.Tensor, "S"] = incoming[0].detach().float().norm(dim=-1)
+            injected_norms: Float[torch.Tensor, "S"] = injection[0].detach().float().norm(dim=-1)
+            magnitudes: Float[torch.Tensor, "S 2"] = torch.stack((incoming_norms, injected_norms), dim=-1)
+            parts: list[Float[torch.Tensor, "N_part"]] = [write_metrics.reshape(-1), magnitudes.reshape(-1),
                      residual_gate.detach().float().reshape(1)]
             if self._persistent_count:
                 assert self._pending_prefix_change is not None
                 parts.append(self._pending_prefix_change.detach().reshape(1))
             # cat owns its storage: later mutations of gate/input tensors cannot
             # change already observed statistics, even before the host flush.
-            values = torch.cat(parts).detach()
+            values: Float[torch.Tensor, "N_metrics"] = torch.cat(parts).detach()
         block = _TraceBlock(self, values, self.cursor, self.segment_index,
                             self._persistent_count, self._text_length,
                             tuple(self._pending_boundaries), self._updates_enabled, float(read_scale))

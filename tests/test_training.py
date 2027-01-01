@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from torch import nn
 from transformers import Qwen3Config
@@ -41,7 +42,7 @@ class TinyModel(nn.Module):
 
     def __init__(self):
         super().__init__()
-        self.weight = nn.Parameter(torch.tensor(0.5))
+        self.weight: Float[torch.Tensor, ""] = nn.Parameter(torch.tensor(0.5))
         self.calls = []
 
     def forward(self, input_ids, labels, state=None, use_cache=False):
@@ -53,14 +54,14 @@ class TinyModel(nn.Module):
 class TinyBridgeModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.weight = nn.Parameter(torch.tensor(0.5))
+        self.weight: Float[torch.Tensor, ""] = nn.Parameter(torch.tensor(0.5))
 
     def forward_bridge_memory(
         self, input_ids, delayed_labels, all_token_loss_weight,
         delayed_answer_loss_weight, logits_to_keep, state=None, use_cache=False,
     ):
         loss = self.weight.square()
-        logits = torch.zeros(input_ids.shape[0], logits_to_keep, 32)
+        logits: Float[torch.Tensor, "B S_logits 32"] = torch.zeros(input_ids.shape[0], logits_to_keep, 32)
         targets = delayed_labels[:, -1]
         logits[torch.arange(input_ids.shape[0]), -2, targets] = 4
         return SimpleNamespace(
@@ -85,7 +86,7 @@ class TinyLoader:
 
 
 def batch(value, size=1, length=4):
-    ids = torch.full((size, length), value, dtype=torch.long)
+    ids: Int[torch.Tensor, "size length"] = torch.full((size, length), value, dtype=torch.long)
     return {"input_ids": ids, "labels": ids.clone()}
 
 
@@ -438,7 +439,7 @@ class TrainingLoopTests(unittest.TestCase):
             memory_conv_kernel_size=2,
             num_persistent_tokens=2,
         ))
-        input_ids = torch.tensor([[1, 2, 3, 7]])
+        input_ids: Int[torch.Tensor, "1 4"] = torch.tensor([[1, 2, 3, 7]])
         batch = {
             "input_ids": input_ids,
             "delayed_labels": torch.tensor([[-100, -100, -100, 7]]),

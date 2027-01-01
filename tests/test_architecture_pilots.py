@@ -1,3 +1,4 @@
+from jaxtyping import Float, Int
 import json,pytest,torch
 from tests.test_qwen_heads import fixture
 from scripts import modal_architecture_pilots as w
@@ -20,14 +21,14 @@ def test_pilot(arm):
     mem=w.build(m,cfg)
     ctrl=w.build(m,dict(w.recipe('A'),layers=[0,1]))
     for i in mem:torch.testing.assert_close(mem[i].a,ctrl[i].a)
-    x=torch.randint(0,38,(8,24))
+    x: Int[torch.Tensor, "8 24"] = torch.randint(0,38,(8,24))
     if arm in 'ABCE':
         torch.testing.assert_close(w.logits(m,mem,x),m.lm_head(hidden(m,ctrl,x)[:,-1]))
     a=w.logits(m,mem,x,16)
     assert not torch.equal(a,w.logits(m,mem,x))
-    q=torch.randn(2,24,16,4)
-    k=torch.randn(2,24,8,4)
-    u=torch.randn(2,24,32)
+    q: Float[torch.Tensor, "2 24 16 4"] = torch.randn(2,24,16,4)
+    k: Float[torch.Tensor, "2 24 8 4"] = torch.randn(2,24,8,4)
+    u: Float[torch.Tensor, "2 24 32"] = torch.randn(2,24,32)
     r=mem["0"](u,q,k,k,16)
     k[:,16:]+=10
     torch.testing.assert_close(r,mem["0"](u,q,k,k,16))
@@ -42,6 +43,6 @@ def test_pilot(arm):
 def test_dot():
     a,b=[torch.randn(2,1,4,4,requires_grad=True) for _ in range(2)]
     k,v=[torch.randn(2,1,5,4) for _ in range(2)]
-    weight=torch.rand(2,1,5,1)
+    weight: Float[torch.Tensor, "2 1 5 1"] = torch.rand(2,1,5,1)
     loss=-(torch.nn.functional.silu(k@a)@b*v*weight).sum()
     torch.testing.assert_close(gradients(a,b,k,v,weight,True),torch.autograd.grad(loss,(a,b)))

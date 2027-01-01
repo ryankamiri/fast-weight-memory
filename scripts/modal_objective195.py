@@ -1,5 +1,6 @@
 """Shared frozen forward, five independent batched decoder optimizers."""
 from scripts import modal_partners194 as last
+from jaxtyping import Bool, Int
 from scripts.modal_partners194 import old,dec,prev,w,a,s,h,m,e,cap,torch,json,time,digest,Path,modal,F
 NAME='taal-195-counterfactual'
 ROOT=a.ROOT.parent/NAME
@@ -57,7 +58,7 @@ def work(model,c,ds,ck,p,commit,pilot):
     n=len(rows)*2
     x=torch.empty(n,2,initial.size(1),device=model.device)
     z=torch.empty(n,2,len(vocab),device=model.device)
-    y=torch.empty(n,2,dtype=torch.long,device=model.device)
+    y: Int[torch.Tensor, "n 2"] = torch.empty(n,2,dtype=torch.long,device=model.device)
     i=0
     for xx,zz,yy in dec.features(model,mem,r,rows,True):
         j=i+len(xx)
@@ -67,7 +68,7 @@ def work(model,c,ds,ck,p,commit,pilot):
     assert i==n and torch.equal(y[::4],y[2::4]) and (y[1::4,0]!=y[3::4,0]).all()
     logs=[]
     rng=torch.Generator().manual_seed(17201)
-    split=torch.tensor([False,False,False,True,True],device=x.device)
+    split: Bool[torch.Tensor, "5"] = torch.tensor([False,False,False,True,True],device=x.device)
     for _ in range(2):
         for b in torch.randperm(n//4,generator=rng).split(8):
             ix=(b[:,None]*4+torch.arange(4)).flatten().to(x.device)

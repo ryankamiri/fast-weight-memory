@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Float, Int
 import torch
 from transformers import Qwen3Config
 from transformers.cache_utils import DynamicCache
@@ -20,7 +21,7 @@ class DecoderTests(unittest.TestCase):
         )
         self.config._attn_implementation = "sdpa"
         self.rope = Qwen3RotaryEmbedding(self.config)
-        self.x = torch.randn(2, 9, 32)
+        self.x: Float[torch.Tensor, "2 9 32"] = torch.randn(2, 9, 32)
 
     def fast_layer(self):
         return TTCDQwen3DecoderLayer(
@@ -29,7 +30,7 @@ class DecoderTests(unittest.TestCase):
         ).eval()
 
     def inputs(self, start=0, end=9, student_window=2):
-        positions = torch.arange(start, end)
+        positions: Int[torch.Tensor, "S"] = torch.arange(start, end)
         distance = positions[:, None] - torch.arange(end)[None, :]
         return dict(
             position_embeddings=self.rope(self.x[:, start:end], positions[None]),

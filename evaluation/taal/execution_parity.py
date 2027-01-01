@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int
 import torch
 from utils.precision import PRECISIONS, execution_precision
 
@@ -43,7 +43,7 @@ class ExecutionRecorder:
         self.expected_keys = set()
 
     def begin(self, module, args, kwargs):
-        ids = kwargs.get("input_ids")
+        ids: Int[torch.Tensor, "1 S"] = kwargs.get("input_ids")
         if ids is None:
             ids = args[0]
         state = kwargs.get("state")
@@ -149,10 +149,12 @@ def execute_path(model, row, path, precision, read_scale=1.0, record=True) -> Ex
         with gradient_mode, execution_precision(device, precision) as settings, recording:
             fused_loss = None
             if path in ("full_eval", "full_train", "full_cache"):
-                labels = torch.tensor([row["labels"]], device=device) if training else None
+                labels: Int[torch.Tensor, "1 S"] | None = (
+                    torch.tensor([row["labels"]], device=device) if training else None
+                )
                 output = model(ids, labels=labels, use_cache=path == "full_cache",
                                logits_to_keep=len(answer) + 1, memory_read_scale=read_scale)
-                logits = output.logits[0, :-1].detach().float().cpu().clone()
+                logits: Float[torch.Tensor, "T V"] = output.logits[0, :-1].detach().float().cpu().clone()
                 if output.loss is not None:
                     fused_loss = float(output.loss.detach())
             else:
@@ -167,7 +169,7 @@ def execute_path(model, row, path, precision, read_scale=1.0, record=True) -> Ex
                 else:
                     output = model.prefill(ids[:, :prompt_length], execution_block_size=block_size,
                                            memory_read_scale=read_scale)
-                predictions = []
+                predictions: list[Float[torch.Tensor, "V"]] = []
                 for token in answer:
                     predictions.append(output.logits[0, -1].detach().float().cpu().clone())
                     # Consume EOS too, so final memory and KV correspond to identical tokens.
@@ -200,7 +202,7 @@ def tensor_difference(reference: Float[torch.Tensor, "..."], actual: Float[torch
     if not bool(torch.isfinite(reference).all() and torch.isfinite(actual).all()):
         raise ValueError("Non-finite tensor in execution comparison")
 
-    difference = (actual - reference).abs()
+    difference: Float[torch.Tensor, "*axes"] = (actual - reference).abs()
     return {
         "max_abs": float(difference.max()),
         "mean_abs": float(difference.mean()),
@@ -223,7 +225,7 @@ def flatten_state(state, prefix=""):
     return flattened
 
 
-def compare_execution(reference, actual, labels):
+def compare_execution(reference, actual, labels: Int[torch.Tensor, "T"]):
     if reference.tokens_seen != actual.tokens_seen:
         raise ValueError("Compared paths consumed different token counts")
     if set(reference.features) != set(actual.features):
@@ -237,12 +239,12 @@ def compare_execution(reference, actual, labels):
     first_tolerance = None
     # Order by model layer, operation and then text position, not hook arrival order.
     for key in sorted(reference.features):
-        left = reference.features[key]
-        right = actual.features[key]
+        left: Float[torch.Tensor, "S D_feature"] = reference.features[key]
+        right: Float[torch.Tensor, "S D_feature"] = actual.features[key]
         summary = tensor_difference(left, right)
-        difference = (right - left).abs()
-        exact = (difference > 0).any(dim=-1)
-        close = torch.isclose(left, right, atol=1e-5, rtol=1e-4).all(dim=-1)
+        difference: Float[torch.Tensor, "S D_feature"] = (right - left).abs()
+        exact: Bool[torch.Tensor, "S"] = (difference > 0).any(dim=-1)
+        close: Bool[torch.Tensor, "S"] = torch.isclose(left, right, atol=1e-5, rtol=1e-4).all(dim=-1)
         row = {"stage": key, **summary,
                "max_abs_by_token": difference.amax(dim=-1).tolist(),
                "outside_tolerance_by_token": (~close).tolist(),

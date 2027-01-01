@@ -41,7 +41,7 @@ class CausalDepthwiseConv1d(nn.Conv1d):
                 f"Expected {self.in_channels} channels, received {channels}"
             )
 
-        channel_first = inputs.transpose(1, 2)
+        channel_first: Float[torch.Tensor, "B D S"] = inputs.transpose(1, 2)
         if history is None:
             history = channel_first.new_zeros(batch, channels, self.history_size)
         elif history.shape != (batch, channels, self.history_size):
@@ -50,10 +50,10 @@ class CausalDepthwiseConv1d(nn.Conv1d):
                 f"{(batch, channels, self.history_size)}, received {tuple(history.shape)}"
             )
 
-        combined = torch.cat((history, channel_first), dim=-1)
+        combined: Float[torch.Tensor, "B D S_history+S"] = torch.cat((history, channel_first), dim=-1)
         outputs: Float[torch.Tensor, "B S D"] = super().forward(combined).transpose(1, 2)
         if self.history_size == 0:
-            next_history = combined[..., :0]
+            next_history: Float[torch.Tensor, "B D S_history"] = combined[..., :0]
         else:
             next_history = combined[..., -self.history_size:]
         return outputs, next_history

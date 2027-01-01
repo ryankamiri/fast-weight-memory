@@ -1,5 +1,6 @@
 """Intervene on contributions before the single fast-weight update and probe frozen outputs."""
 from scripts import modal_scale199 as base
+from jaxtyping import Float
 from scripts.modal_scale199 import first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F,Adapter,forward
 from scripts.modal_identity196 import w,patch
 NAME='taal-200-order-diagnostic'
@@ -71,7 +72,15 @@ def work(model,c,ds,ck,pilot):
                 x=write(*args)
                 cache.append(x)
                 return x
-            def mask(weights,mu,k,v,eta,beta,loss):
+            def mask(
+                weights: tuple[Float[torch.Tensor, "*batch H d_in d_out"], ...],
+                mu: tuple[Float[torch.Tensor, "B H d_in d_out"], ...] | tuple[float, ...],
+                k: Float[torch.Tensor, "B H C d_m"],
+                v: Float[torch.Tensor, "B H C d_m"],
+                eta: Float[torch.Tensor, "B H C 1"],
+                beta: Float[torch.Tensor, "B H 1 1"],
+                loss,
+            ):
                 for key,layers in variations.items():
                     lo,hi=cuts[key]
                     rate=eta.clone()

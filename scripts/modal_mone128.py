@@ -1,6 +1,7 @@
 """Matched data pilots for an independent Qwen2.5 MoNe port."""
 import hashlib,json,math,time
 from pathlib import Path
+from jaxtyping import Float
 import modal,torch,numpy as np
 from torch.nn import functional as F
 from transformers import Qwen2ForCausalLM
@@ -40,10 +41,14 @@ def update(model,mem,opt,x,i,c,n):
             cut=2*c['segment']
             w=m.encode(model,mem,batch[:,:cut],c['segment'])
             z=m.segment(model,mem,batch[:,cut:-1],w,last=n)
-            val=F.cross_entropy(z.flatten(0,1),batch[:,-n:].flatten())*len(batch)/len(x)
+            val: Float[torch.Tensor, ""] = (
+                F.cross_entropy(z.flatten(0, 1), batch[:, -n:].flatten()) * len(batch) / len(x)
+            )
         val.backward()
         loss+=val.detach()
-    grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(before-mem[-1].initial).abs().max().item()
     assert change>0 and math.isfinite(loss.item())

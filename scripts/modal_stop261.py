@@ -2,6 +2,8 @@
 import hashlib
 from unittest.mock import patch
 
+from architectures.taal.qwen import memory_shapes as ms
+from jaxtyping import Bool, Float, Int
 from scripts.modal_nouns217 import first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F,diag,attach,origin,parent
 
 NAME='conam-261-stop-before-specialization'
@@ -41,9 +43,9 @@ def work(model,c,ds,ck,pilot,p,commit):
         assert state['contract']==c['parent'] and 'extra' not in state
         assert torch.equal(state['head'],state['stop'])
     r=dict(r,controller='off')
-    vocab=mem[0].copy_path.vocab
+    vocab: Float[torch.Tensor, "vocab_size D_model"] = mem[0].copy_path.vocab
     ad=diag.Adapter(vocab,mem[0].w,'address')
-    head=torch.nn.Parameter(mem[0].decode182.weight.detach().clone())
+    head: Float[torch.Tensor, "D_model H*d_m"] = torch.nn.Parameter(mem[0].decode182.weight.detach().clone())
     opt=torch.optim.AdamW([head],lr=.0005)
     opt.add_param_group(dict(params=list(ad.parameters()),lr=.00015))
     if state is not None:
@@ -81,15 +83,29 @@ def work(model,c,ds,ck,pilot,p,commit):
     rates=[g['lr'] for g in opt.param_groups]
     def digest_row(b):
         return hashlib.sha256(json.dumps([b['ctx'],b['rows'][0]],sort_keys=True).encode()).hexdigest()
-    def gated(w,mu,k,v,eta,beta):
+    def gated(
+        w: ms.Weights,
+        mu: ms.Momentum,
+        k: ms.WriteVectors,
+        v: ms.WriteVectors,
+        eta: ms.WriteStrength,
+        beta: ms.MomentumCoefficient,
+    ) -> ms.WriteState:
         return a.update(w,mu,k,v,eta,beta,'dot')
     def write(bs,track=False,freeze=False):
-        ids=h.tensor(model,[b['ctx'] for b in bs])
+        ids: Int[torch.Tensor, "B T"] = h.tensor(model,[b['ctx'] for b in bs])
 
-        loc=ad.address(ids,vocab)
+        loc: Float[torch.Tensor, "B 1 T d_m"] = ad.address(ids,vocab)
         count=0
         keys=[];history=[]; changes=[]
-        def step(w,mu,k,v,eta,beta):
+        def step(
+            w: ms.Weights,
+            mu: ms.Momentum,
+            k: ms.WriteVectors,
+            v: ms.WriteVectors,
+            eta: ms.WriteStrength,
+            beta: ms.MomentumCoefficient,
+        ) -> ms.WriteState:
             nonlocal count
             i=count//len(mem)
             count+=1
@@ -103,47 +119,64 @@ def work(model,c,ds,ck,pilot,p,commit):
             _,banks,cache=a.encode(model,mem,r,ids)
         assert count==len(mem)*((ids.size(1)+r['chunk']-1)//r['chunk']) and cache is None
         return banks,keys,history,changes
-    def read(bs,banks,keys,prior=None):
+    def read(bs, banks, keys, prior: Int[torch.Tensor, "R S_prefix"] | None = None) -> ms.Readout:
         rows=[t for b in bs for t in b['rows']]
-        q=h.tensor(model,[t['q'] for t in rows])
+        q: Int[torch.Tensor, "R S_query"] = h.tensor(model,[t['q'] for t in rows])
         L=max(len(t['y']) for t in rows)
-        y=h.tensor(model,[t['y']+[r['eos']]*(L-len(t['y'])) for t in rows])
-        mask=torch.arange(L,device=dev)[None,:]<h.tensor(model,[len(t['y']) for t in rows])[:,None]
+        y: Int[torch.Tensor, "R S_target"] = h.tensor(
+            model, [t["y"] + [r["eos"]] * (L - len(t["y"])) for t in rows]
+        )
+        mask: Bool[torch.Tensor, "R S_target"] = (
+            torch.arange(L, device=dev)[None, :] < h.tensor(model, [len(t["y"]) for t in rows])[:, None]
+        )
         if prior is None:prior=y[:,:-1]
         size=prior.size(1)+1
-        addr=ad.address(torch.cat([q,prior],1),vocab)
-        parts=[]; sims=[]
-        def recall(l,u,raw,w,route,recipe):
-            z=F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+        addr: Float[torch.Tensor, "R 1 S d_m"] = ad.address(torch.cat([q,prior],1),vocab)
+        parts: list[Float[torch.Tensor, "R S_logits H*d_m"]] = []
+        sims = []
+        def recall(
+            l,
+            u: Float[torch.Tensor, "R S D_model"],
+            raw: Float[torch.Tensor, "R S D_q"],
+            w: ms.Weights,
+            route: Float[torch.Tensor, "R 1 S 1"] | None,
+            recipe,
+        ) -> ms.LayerRead:
+            z: ms.HeadRead = F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+            x: Float[torch.Tensor, "H d_m d_m"]
+            t: Float[torch.Tensor, "H d_m d_m"]
             x,t=(F.normalize(t,dim=-2) for t in l.initial)
-            init=(torch.cat([x,x.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
-            def apply(weights):
+            init: ms.Weights = (
+                torch.cat([x, x.roll(1, -2)], -1),
+                F.normalize(torch.cat([t, t.roll(1, -1)], -2), dim=-2),
+            )
+            def apply(weights: ms.Weights) -> ms.HeadRead:
                 return a.read(z,tuple(t.repeat_interleave(n,0) for t in weights))
-            val=apply(w)
-            delta=F.rms_norm(val-a.read(z,init),(d,),eps=1e-12)
-            out=(delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
+            val: ms.HeadRead = apply(w)
+            delta: ms.HeadRead = F.rms_norm(val-a.read(z,init),(d,),eps=1e-12)
+            out: ms.LayerRead = (delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
             parts.append(out[:,-size:])
             return out
         with patch.object(a,'recall',recall):
-            z=a.logits(model,mem,r,(None,banks,None),q,prior,size)
-        x=torch.stack(parts).mean(0)
-        rep=F.normalize(F.linear(x,head),dim=-1)
-        aux=32*(rep@vocab.T)
-        scores=z+aux
+            z: ms.Logits = a.logits(model,mem,r,(None,banks,None),q,prior,size)
+        x: Float[torch.Tensor, "R S_logits H*d_m"] = torch.stack(parts).mean(0)
+        rep: Float[torch.Tensor, "R S_logits D_model"] = F.normalize(F.linear(x,head),dim=-1)
+        aux: ms.Logits = 32*(rep@vocab.T)
+        scores: ms.Logits = z+aux
         scores[:,0]=aux[:,0]
-        halt=None
+        halt: Float[torch.Tensor, "R S_logits"] | None = None
         if r['eos']==151645:scores[:,:,151643]=-1e5
         if arm=='binary':
             # Separate binary decision. No access to answer length during inference.
-            v=extra['halt']
+            v: Float[torch.Tensor, "H*d_m+9"] = extra['halt']
             halt=gain*(F.normalize(x,dim=-1)@v[:-9]+v[-9:][torch.arange(size,device=dev).clamp(max=8)])
             scores[:,:,r['eos']]=-1e5
             if not torch.is_grad_enabled():
                 scores[:,:,r['eos']]=torch.where(halt>0,1e5,-1e5)
         return scores,aux,rep,y,mask,halt,x
     eos=r['eos']
-    halt_param=extra['halt']
-    def forward(b,banks,prior=None):
+    halt_param: Float[torch.Tensor, "H*d_m+9"] = extra['halt']
+    def forward(b, banks, prior: Int[torch.Tensor, "1 S_prefix"] | None = None) -> ms.Readout:
         return read([b],banks,[],prior)
     @torch.no_grad()
     def evaluate(items):
@@ -153,7 +186,7 @@ def work(model,c,ds,ck,pilot,p,commit):
             row=b['rows'][0]
             # The common nine-step cap never uses target length.
             prompt=dict(rows=[dict(q=row['q'],y=[eos])])
-            prefix=torch.empty((1,0),device=dev,dtype=torch.long)
+            prefix: Int[torch.Tensor, "1 S_prefix"] = torch.empty((1,0),device=dev,dtype=torch.long)
             for step in range(9):
                 z=forward(prompt,banks,prefix)[0][0,-1]
                 assert torch.isfinite(z).all()
@@ -161,9 +194,11 @@ def work(model,c,ds,ck,pilot,p,commit):
                 prefix=torch.cat((prefix,z.argmax().reshape(1,1)),1)
                 if pred==eos: break
             scores,_,_,y,_,halt,_=forward(b,banks)
-            content=scores[0].clone()
+            content: Float[torch.Tensor, "S_logits vocab_size"] = scores[0].clone()
             content[:,eos]=-1e5
-            margin=scores[0,:,eos]-content.amax(-1) if halt is None else halt[0]
+            margin: Float[torch.Tensor, "S_logits"] = (
+                scores[0, :, eos] - content.amax(-1) if halt is None else halt[0]
+            )
             assert torch.isfinite(margin).all()
             outputs.append(dict(pred=prefix[0].tolist(),forced=scores[0].argmax(-1).tolist(),
                                 identity=digest_row(b),
@@ -203,17 +238,17 @@ def work(model,c,ds,ck,pilot,p,commit):
         b=ds['fit'][i]
         scores,_,_,y,_,halt,_=forward(b,write([b])[0])
         assert scores.size(1)==y.size(1) and y[0,-1]==eos
-        ce=F.cross_entropy(scores[0,:-1],y[0,:-1])
+        ce: Float[torch.Tensor, ""] = F.cross_entropy(scores[0,:-1],y[0,:-1])
         if gain:
-            stop=F.binary_cross_entropy_with_logits(halt,(y==eos).float())
-            loss=ce+stop
+            stop: Float[torch.Tensor, ""] = F.binary_cross_entropy_with_logits(halt,(y==eos).float())
+            loss: Float[torch.Tensor, ""] = ce+stop
         else:
             stop=F.cross_entropy(scores[0,-1:],y[0,-1:])
             loss=F.cross_entropy(scores[0],y[0])
         loss.backward()
         assert (halt_param.grad is not None)==bool(gain)
         hn=halt_param.grad.norm().item() if gain else 0.
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
+        norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(params,1.,error_if_nonfinite=True)
         opt.step()
         assert int(opt.state[head]['step'])==offset+i+1
         if gain:assert int(opt.state[halt_param]['step'])==i+1

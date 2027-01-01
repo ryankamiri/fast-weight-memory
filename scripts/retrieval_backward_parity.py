@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import time
 
+from jaxtyping import Float, Int
 import torch
 from torch.nn import functional as F
 
@@ -27,11 +28,11 @@ def selected_families():
     return selected
 
 
-def answer_forward(model, row, blocked):
+def answer_forward(model, row, blocked) -> tuple[Float[torch.Tensor, "T V"], Int[torch.Tensor, "T"]]:
     device = next(model.parameters()).device
-    ids = torch.tensor([row["input_ids"]], device=device)
+    ids: Int[torch.Tensor, "B S"] = torch.tensor([row["input_ids"]], device=device)
     P = len(row["prompt_input_ids"])
-    targets = ids[0, P:]
+    targets: Int[torch.Tensor, "T"] = ids[0, P:]
     if not blocked:
         output = model(ids, logits_to_keep=len(targets) + 1, use_cache=False)
         return output.logits[0, :-1], targets
@@ -67,7 +68,9 @@ def optimizer_trial(parameters, gradients, optimizer_state=None):
     copies = {name: torch.nn.Parameter(value.detach().cpu().clone()) for name, value in parameters.items()}
     for name, parameter in copies.items():
         parameter.grad = gradients[name].clone()
-    norm = torch.nn.utils.clip_grad_norm_(list(copies.values()), 1.0, error_if_nonfinite=True)
+    norm: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        list(copies.values()), 1.0, error_if_nonfinite=True
+    )
     clipped = {name: value.grad.clone() for name, value in copies.items()}
     optimizer = torch.optim.AdamW(copies.values(), lr=3e-4, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.0)
     if optimizer_state is not None:
@@ -78,14 +81,16 @@ def optimizer_trial(parameters, gradients, optimizer_state=None):
     return clipped, delta, float(norm)
 
 
-def compare_gradients(left, right):
+def compare_gradients(
+    left: dict[str, Float[torch.Tensor, "*param"]], right: dict[str, Float[torch.Tensor, "*param"]]
+):
     grouped = {}
     for name in left:
         grouped.setdefault(gradient_group(name), []).append(name)
     result = {}
     for group, names in grouped.items():
-        a = torch.cat([left[name].flatten() for name in names])
-        b = torch.cat([right[name].flatten() for name in names])
+        a: Float[torch.Tensor, "P"] = torch.cat([left[name].flatten() for name in names])
+        b: Float[torch.Tensor, "P"] = torch.cat([right[name].flatten() for name in names])
         norm_a, norm_b = float(a.norm()), float(b.norm())
         cosine = float(F.cosine_similarity(a, b, dim=0)) if norm_a and norm_b else None
         result[group] = tensor_difference(a, b) | {"reference_norm": norm_a, "candidate_norm": norm_b, "cosine": cosine}
@@ -102,8 +107,17 @@ def capture_writes(model, row):
         count = [0]
         positions = {model.config.num_persistent_tokens, model.config.num_persistent_tokens + P - 1}
 
-        def observe(weights, keys, values, strength, trace_tokens=False,
-                    original=original, index=index, count=count, positions=positions):
+        def observe(
+            weights: dict[str, Float[torch.Tensor, "B *param"]],
+            keys: Float[torch.Tensor, "B C D"],
+            values: Float[torch.Tensor, "B C D"],
+            strength: Float[torch.Tensor, "B C"],
+            trace_tokens=False,
+            original=original,
+            index=index,
+            count=count,
+            positions=positions,
+        ):
             result = original(weights, keys, values, strength, trace_tokens=trace_tokens)
             if count[0] in positions:
                 samples.append({"layer": index, "internal_position": count[0],
@@ -130,10 +144,15 @@ def derivative_reference(model, samples):
     for sample in samples:
         memory = model.model.layers[sample["layer"]].taal.neural_memory
         weights = {name: value.to(device).requires_grad_() for name, value in sample["weights"].items()}
+        keys: Float[torch.Tensor, "B C D"]
+        values: Float[torch.Tensor, "B C D"]
+        strength: Float[torch.Tensor, "B C"]
         keys, values, strength = (sample[name].to(device) for name in ("keys", "values", "strength"))
         with torch.enable_grad(), torch.autocast(device.type, enabled=False):
-            prediction = memory.memory_mlp(keys, weights=weights).predicted_values
-            loss = ((prediction-values).square().mean(-1) * strength).sum()
+            prediction: Float[torch.Tensor, "B C D"] = memory.memory_mlp(
+                keys, weights=weights
+            ).predicted_values
+            loss: Float[torch.Tensor, ""] = ((prediction-values).square().mean(-1) * strength).sum()
             gradients = torch.autograd.grad(loss, tuple(weights.values()))
         results.append({"layer": sample["layer"], "text_position": sample["text_position"],
             "shape": list(keys.shape), "parameters": {
@@ -153,11 +172,17 @@ def backward_case(model, row, precision, output, optimizer_state=None):
             torch.cuda.synchronize(); torch.cuda.reset_peak_memory_stats()
         started = time.perf_counter()
         with execution_precision(device, precision) as settings, capture_writes(model, row) as samples:
+            logits: Float[torch.Tensor, "T V"]
+            labels: Int[torch.Tensor, "T"]
             logits, labels = answer_forward(model, row, path == "blocked")
-            losses = F.cross_entropy(logits.float(), labels, reduction="none")
+            losses: Float[torch.Tensor, "T"] = F.cross_entropy(logits.float(), labels, reduction="none")
             if not bool(torch.isfinite(losses).all()):
                 raise ValueError("Non-finite backward diagnostic loss")
-            terms = {"label": losses[:-1].sum() / len(labels), "eos": losses[-1] / len(labels), "combined": losses.mean()}
+            terms: dict[str, Float[torch.Tensor, ""]] = {
+                "label": losses[:-1].sum() / len(labels),
+                "eos": losses[-1] / len(labels),
+                "combined": losses.mean(),
+            }
             gradients = {}
             for term, loss in terms.items():
                 values = torch.autograd.grad(loss, tuple(parameters.values()), retain_graph=term != "combined", allow_unused=True)

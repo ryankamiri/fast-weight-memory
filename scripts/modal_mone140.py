@@ -1,5 +1,6 @@
 """Trace vanilla MoNe on one balanced binary intervention."""
 from scripts import modal_mone139 as s
+from jaxtyping import Float
 from scripts.modal_mone139 import base,volumes,source,m,F,torch,modal,json,time,Path,np,math
 DIR=s.DIR.parent/'140_mone_binary'
 NAME='taal-mone140-binary'
@@ -74,9 +75,11 @@ def update(model,mem,opt,b,c,i):
     old=p.detach().clone()
     with cast(model,c):
         z=s.forward(model,mem,b,c)
-        loss=F.cross_entropy(z,b[:,-1])
+        loss: Float[torch.Tensor, ""] = F.cross_entropy(z,b[:,-1])
     loss.backward()
-    grad=torch.nn.utils.clip_grad_norm_(mem.parameters(),1.,error_if_nonfinite=True)
+    grad: Float[torch.Tensor, ""] = torch.nn.utils.clip_grad_norm_(
+        mem.parameters(), 1.0, error_if_nonfinite=True
+    )
     opt.step()
     change=(p-old).abs().max().item()
     assert math.isfinite(loss.item()) and change>0

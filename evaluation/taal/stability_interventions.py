@@ -4,6 +4,7 @@ from contextlib import contextmanager, ExitStack
 import math
 from unittest.mock import patch
 
+from jaxtyping import Float
 import torch
 
 from architectures.titans.neural_memory import ChunkGradientResult
@@ -23,12 +24,12 @@ def scaled_gradient(original, arm):
         result = original(*args, **kwargs)
         B = args[1].shape[0]
         if arm == "gradient_x0.1":
-            scale = torch.full((B,), 0.1, device=args[1].device)
+            scale: Float[torch.Tensor, "B"] = torch.full((B,), 0.1, device=args[1].device)
         else:
             squared = []
             for value in result.chunk_gradients.values():
                 squared.append(value.double().flatten(1).square().sum(1))
-            norm = torch.stack(squared).sum(0).sqrt()
+            norm: Float[torch.Tensor, "B"] = torch.stack(squared).sum(0).sqrt()
             scale = torch.min(torch.ones_like(norm), 1 / norm.clamp_min(1e-30)).float()
         chunks = {}
         tokens = {} if result.token_gradients is not None else None
@@ -43,7 +44,7 @@ def scaled_gradient(original, arm):
 
 
 def floor_forgetting(original):
-    def forward(inputs):
+    def forward(inputs: Float[torch.Tensor, "B D"]) -> Float[torch.Tensor, "B 1"]:
         return original(inputs).clamp_min(math.log(0.01 / 0.99))
 
     return forward

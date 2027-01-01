@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import UInt8
 import torch
 from torch.utils.data import DataLoader
 
@@ -132,7 +133,7 @@ class RetrievalMinibatchTests(unittest.TestCase):
             logs = []
             expected = train(reference, full_loader, [], full_optimizer, full_scheduler, config,
                              torch.device("cpu"), logs.append, lambda: False)
-            expected_rng = torch.get_rng_state()
+            expected_rng: UInt8[torch.Tensor, "N_rng"] = torch.get_rng_state()
             self.assertEqual(expected.examples_seen, 12)
             self.assertTrue(all(record["train/examples_per_update"] == 4 for record in logs))
             self.assertTrue(any(record["train/padding_tokens_per_update"] > 0 for record in logs))

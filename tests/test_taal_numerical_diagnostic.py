@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 
 from architectures.taal.configuration import TaalLayerConfig
@@ -27,7 +28,7 @@ class NumericalDiagnosticTests(unittest.TestCase):
         )).eval()
 
     def test_finite_replay_preserves_values_and_removes_hooks(self):
-        hidden = torch.randn(1, 4, 8)
+        hidden: Float[torch.Tensor, "1 4 8"] = torch.randn(1, 4, 8)
         block = MemoryBlock(3, 100, [1, 2, 3, 4], hidden, {"prepend_memory_tokens": False})
         with torch.inference_mode():
             expected, expected_state = self.adapter(hidden, prepend_memory_tokens=False)
@@ -84,7 +85,9 @@ class NumericalDiagnosticTests(unittest.TestCase):
                     state = memory.initial_state(1)
                     state.weights = {name: value * scale for name, value in state.weights.items()}
                     state.momentum = {name: torch.randn_like(value) * 0.01 for name, value in state.weights.items()}
-                    keys = torch.nn.functional.normalize(torch.randn(1, 1, 8), dim=-1)
+                    keys: Float[torch.Tensor, "1 1 8"] = torch.nn.functional.normalize(
+                        torch.randn(1, 1, 8), dim=-1
+                    )
                     step = (state, keys, keys, torch.randn(1, 1, 8), torch.randn(1, 1, 8).bfloat16(),
                             torch.ones(1, 1, dtype=torch.bool), torch.bfloat16)
                     report = check_write(memory, step)
@@ -99,10 +102,12 @@ class NumericalDiagnosticTests(unittest.TestCase):
         momentum = {name: value.clone() for name, value in manual.momentum.items()}
         with torch.no_grad():
             for position in range(128):
-                inputs = torch.randn(1, 1, 8)
-                keys = torch.nn.functional.normalize(torch.randn(1, 1, 8), dim=-1)
-                values = torch.randn(1, 1, 8)
-                mask = torch.tensor([[position % 7 != 0]])
+                inputs: Float[torch.Tensor, "1 1 8"] = torch.randn(1, 1, 8)
+                keys: Float[torch.Tensor, "1 1 8"] = torch.nn.functional.normalize(
+                    torch.randn(1, 1, 8), dim=-1
+                )
+                values: Float[torch.Tensor, "1 1 8"] = torch.randn(1, 1, 8)
+                mask: Bool[torch.Tensor, "1 1"] = torch.tensor([[position % 7 != 0]])
                 strength = memory.write_strength_projection(inputs).sigmoid().reshape(1, 1)
                 strength = torch.where(mask, strength, 0.0)
                 gradient = independent_gradient(weights, keys, values, strength, torch.float32)["gradients"]
@@ -121,7 +126,7 @@ class NumericalDiagnosticTests(unittest.TestCase):
             memory_conv_kernel_size=2, memory_chunk_size=1, num_persistent_tokens=2)
         config._attn_implementation = "sdpa"
         model = TaalQwen3ForCausalLM(config).eval()
-        ids = torch.randint(0, 32, (1, 257))
+        ids: Int[torch.Tensor, "1 257"] = torch.randint(0, 32, (1, 257))
         options = {"execution_block_size": 4, "max_new_tokens": 3, "do_sample": False, "eos_token_id": []}
         with torch.inference_mode():
             expected = model.generate(ids, **options)
