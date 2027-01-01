@@ -1,7 +1,7 @@
 from jaxtyping import Float, Int
 import json,pytest,torch
 from tests.test_qwen_heads import fixture
-from scripts import modal_architecture_pilots as w
+from scripts.legacy.qwen_pilots import modal_architecture_pilots as w
 from architectures.taal.qwen.head_memory import hidden,gradients
 
 def test_panel():

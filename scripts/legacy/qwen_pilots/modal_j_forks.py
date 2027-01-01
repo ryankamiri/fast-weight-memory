@@ -6,7 +6,7 @@ from pathlib import Path
 import modal
 import torch
 from torch.nn import functional as F
-from scripts import modal_partner_graphs as old
+from scripts.legacy.qwen_pilots import modal_partner_graphs as old
 
 g,p=old.g,old.p
 NAME='taal-j-forks-118'

@@ -3,9 +3,10 @@ import time,statistics
 from pathlib import Path
 import torch,modal
 from safetensors import safe_open
-from scripts import modal_j_transfer as train
-from scripts.modal_workshop_screen import decode
-from architectures.taal.qwen.pilot_cache import cached,storage_bytes,GatedDeltaAdapter
+from scripts.legacy.qwen_pilots import modal_j_transfer as train
+from scripts.legacy.qwen_pilots.modal_workshop_screen import decode
+from architectures.taal.gated_delta import GatedDeltaAdapter
+from scripts.legacy.qwen_pilots.pilot_cache import cached, storage_bytes
 
 p=train.p
 NAME='taal-j-diagnostics-121'

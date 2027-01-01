@@ -1,8 +1,8 @@
 """Exploratory direct-path cap on existing weights. KV route stays on."""
 from pathlib import Path
 import time,modal,torch
-from scripts import modal_j_transfer as tr
-from scripts.modal_workshop_screen import decode
+from scripts.legacy.qwen_pilots import modal_j_transfer as tr
+from scripts.legacy.qwen_pilots.modal_workshop_screen import decode
 p=tr.p
 NAME='taal-bound-122'
 app=modal.App(NAME,include_source=False)

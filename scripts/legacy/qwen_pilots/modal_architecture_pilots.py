@@ -10,7 +10,7 @@ from scripts import modal_partner_dev as base
 from scripts.modal_training import image,ROOT,artifacts
 from scripts.cloud_training import source_fingerprint
 from evaluation.storage import file_sha256,atomic_json
-from architectures.taal.qwen.pilot_memory import ARMS,build,recipe,logits
+from scripts.legacy.qwen_pilots.pilot_memory import ARMS,build,recipe,logits
 
 NAME="taal-architecture-screen-114"
 LOCAL=ROOT/"experiment_results/taal/114_architecture_pilots"

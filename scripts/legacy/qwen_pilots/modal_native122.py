@@ -3,8 +3,8 @@ import time,random,json
 from pathlib import Path
 from jaxtyping import Float
 import modal,torch
-from scripts import modal_j_transfer as tr
-from scripts.modal_workshop_screen import decode
+from scripts.legacy.qwen_pilots import modal_j_transfer as tr
+from scripts.legacy.qwen_pilots.modal_workshop_screen import decode
 p=tr.p
 NAME='taal-native-122'
 app=modal.App(NAME,include_source=False)

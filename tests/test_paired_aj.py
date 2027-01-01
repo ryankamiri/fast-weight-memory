@@ -1,7 +1,7 @@
 import json
 import torch
 import pytest
-from scripts import modal_paired_aj as m
+from scripts.legacy.qwen_pilots import modal_paired_aj as m
 from tests.test_qwen_heads import fixture
 
 def test_contracts():

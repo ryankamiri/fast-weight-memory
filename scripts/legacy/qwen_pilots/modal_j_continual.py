@@ -7,7 +7,7 @@ import modal
 from jaxtyping import Float
 import torch
 import torch.nn.functional as F
-from scripts import modal_j_forks as prev
+from scripts.legacy.qwen_pilots import modal_j_forks as prev
 
 p, g = prev.p, prev.g
 NAME = "taal-j-continual-119"

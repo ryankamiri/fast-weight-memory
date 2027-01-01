@@ -1,7 +1,7 @@
 from jaxtyping import Float, Int
 import torch
 import pytest
-from scripts import modal_j_forks as m
+from scripts.legacy.qwen_pilots import modal_j_forks as m
 from tests.test_qwen_heads import fixture
 
 def test_data():

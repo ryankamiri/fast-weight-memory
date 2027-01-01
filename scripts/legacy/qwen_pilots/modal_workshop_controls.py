@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 import modal
 import torch
-from scripts import modal_j_continual as prior
+from scripts.legacy.qwen_pilots import modal_j_continual as prior
 p,prev=prior.p,prior.prev
 NAME="taal-workshop-controls-120"
 app=modal.App(NAME,include_source=False)

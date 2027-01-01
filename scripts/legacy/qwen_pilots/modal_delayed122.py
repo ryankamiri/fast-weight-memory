@@ -1,7 +1,7 @@
 """Exploratory delayed transfer after memorization from one J checkpoint."""
 import json,time,torch,modal
 from pathlib import Path
-from scripts import modal_j_transfer as tr
+from scripts.legacy.qwen_pilots import modal_j_transfer as tr
 p=tr.p
 NAME='taal-delayed-122'
 app=modal.App(NAME,include_source=False)

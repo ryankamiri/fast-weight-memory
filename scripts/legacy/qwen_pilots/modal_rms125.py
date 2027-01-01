@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 import modal
 import torch
-from scripts import modal_kv124 as kv
+from scripts.legacy.qwen_pilots import modal_kv124 as kv
 
 old,p=kv.old,kv.p
 NAME='taal-rms-and-long-kv-125'

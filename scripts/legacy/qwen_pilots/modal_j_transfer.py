@@ -5,7 +5,7 @@ import json
 import time
 import torch
 import modal
-from scripts import modal_workshop_forks as prev
+from scripts.legacy.qwen_pilots import modal_workshop_forks as prev
 
 p,g=prev.p,prev.g
 suite=p.base.suite

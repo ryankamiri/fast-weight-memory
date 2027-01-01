@@ -2,7 +2,7 @@ from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from tests.test_qwen_heads import fixture
-from scripts import modal_mone126 as s
+from scripts.legacy.qwen_pilots import modal_mone126 as s
 m=s.m
 
 def test_equation():

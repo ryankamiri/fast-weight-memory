@@ -3,7 +3,7 @@ from pathlib import Path
 import time
 import modal
 import torch
-from scripts import modal_partner_graphs as old, modal_stability123 as s
+from scripts.legacy.qwen_pilots import modal_partner_graphs as old, modal_stability123 as s
 
 p=old.p
 NAME='taal-kv-only-124'

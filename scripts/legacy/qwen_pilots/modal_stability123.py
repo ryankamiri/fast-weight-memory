@@ -3,9 +3,9 @@ from pathlib import Path
 import time
 import modal
 import torch
-from scripts import modal_j_transfer as tr
-from scripts.modal_workshop_screen import decode
-from architectures.taal.qwen.pilot_cache import cached
+from scripts.legacy.qwen_pilots import modal_j_transfer as tr
+from scripts.legacy.qwen_pilots.modal_workshop_screen import decode
+from scripts.legacy.qwen_pilots.pilot_cache import cached
 
 p=tr.p
 NAME='taal-stability-123'

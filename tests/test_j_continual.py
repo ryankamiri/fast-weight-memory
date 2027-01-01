@@ -1,6 +1,6 @@
 import json
 import torch
-from scripts import modal_j_continual as m
+from scripts.legacy.qwen_pilots import modal_j_continual as m
 from tests.test_qwen_heads import fixture
 
 def test_continual(tmp_path):

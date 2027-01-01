@@ -1,7 +1,7 @@
 import json
 import torch
 import pytest
-from scripts import modal_partner_graphs as m
+from scripts.legacy.qwen_pilots import modal_partner_graphs as m
 from tests.test_qwen_heads import fixture
 
 def test_graphs():

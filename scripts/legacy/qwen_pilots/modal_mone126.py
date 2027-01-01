@@ -4,9 +4,9 @@ import time,math
 from jaxtyping import Float, Int
 import torch,modal
 from torch.nn import functional as F
-from scripts import modal_kv124 as kv
+from scripts.legacy.qwen_pilots import modal_kv124 as kv
 from architectures.taal.qwen import mone as m
-from scripts.modal_workshop_screen import answer,decode
+from scripts.legacy.qwen_pilots.modal_workshop_screen import answer,decode
 p,old=kv.p,kv.old
 NAME='taal-mone-qwen3-126'
 DIR=kv.DIR.parent/'126_mone'

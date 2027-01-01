@@ -3,7 +3,7 @@ from jaxtyping import Int
 import torch
 import pytest
 from tests.test_qwen_heads import fixture
-from scripts import modal_gated_hybrid as g
+from scripts.legacy.qwen_pilots import modal_gated_hybrid as g
 
 def test_recipe():
     tok=g.p.base.Tokenizer.from_file(str(next(g.LOCAL.parent.glob('79_*/tokenizer/tokenizer.json'))))

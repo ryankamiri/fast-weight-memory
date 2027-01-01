@@ -6,7 +6,7 @@ from pathlib import Path
 
 import modal
 import torch
-from scripts import modal_architecture_pilots as p
+from scripts.legacy.qwen_pilots import modal_architecture_pilots as p
 
 NAME = "taal-gated-hybrid-115"
 LOCAL = p.ROOT / "experiment_results/taal/115_gated_hybrid"

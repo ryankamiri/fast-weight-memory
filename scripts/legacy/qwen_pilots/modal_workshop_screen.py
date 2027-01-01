@@ -4,7 +4,7 @@ import time
 import re
 import modal
 import torch
-from scripts import modal_paired_aj as old
+from scripts.legacy.qwen_pilots import modal_paired_aj as old
 
 p=old.p
 NAME='taal-workshop-screen-120'

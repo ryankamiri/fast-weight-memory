@@ -5,7 +5,7 @@ from pathlib import Path
 
 import modal
 import torch
-from scripts import modal_gated_hybrid as g
+from scripts.legacy.qwen_pilots import modal_gated_hybrid as g
 
 p = g.p
 NAME = 'taal-paired-aj-116'

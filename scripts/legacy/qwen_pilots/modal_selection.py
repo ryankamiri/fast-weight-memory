@@ -1,8 +1,8 @@
 """Matched swaps and numerical stability audit of the report 120 endpoints."""
 import json,time,modal,torch
 from pathlib import Path
-from scripts import modal_j_transfer as tr, modal_workshop_controls as wc
-from scripts.modal_workshop_screen import decode
+from scripts.legacy.qwen_pilots import modal_j_transfer as tr, modal_workshop_controls as wc
+from scripts.legacy.qwen_pilots.modal_workshop_screen import decode
 p=tr.p
 NAME='taal-selection-122'
 DIR=tr.DIR.parent/'122_replication'

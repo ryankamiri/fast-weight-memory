@@ -4,7 +4,7 @@ import time,random
 from jaxtyping import Float
 import torch,modal
 from torch.nn import functional as F
-from scripts import modal_mone126 as prev
+from scripts.legacy.qwen_pilots import modal_mone126 as prev
 
 p,m,old=prev.p,prev.m,prev.old
 NAME='taal-mone-abc-127'

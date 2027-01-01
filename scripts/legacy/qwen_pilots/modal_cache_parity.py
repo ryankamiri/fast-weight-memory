@@ -1,7 +1,7 @@
 """121b. Separate cache drift from recomputed prefix shape sensitivity."""
 import modal,torch
-from scripts import modal_j_diagnostics as bench
-from architectures.taal.qwen.pilot_cache import cached
+from scripts.legacy.qwen_pilots import modal_j_diagnostics as bench
+from scripts.legacy.qwen_pilots.pilot_cache import cached
 p=bench.p
 NAME='taal-cache-check-121b'
 app=modal.App(NAME,include_source=False)

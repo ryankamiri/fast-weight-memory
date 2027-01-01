@@ -2,8 +2,9 @@ import pytest
 from jaxtyping import Int
 import torch
 from tests.test_qwen_heads import fixture
-from architectures.taal.qwen.pilot_cache import cached,storage_bytes,GatedDeltaAdapter
-from scripts.modal_gated_hybrid import p,config
+from architectures.taal.gated_delta import GatedDeltaAdapter
+from scripts.legacy.qwen_pilots.pilot_cache import cached, storage_bytes
+from scripts.legacy.qwen_pilots.modal_gated_hybrid import p,config
 
 @pytest.mark.parametrize('arm',['full','SW128','A','J','delta'])
 def test_chunked(arm):

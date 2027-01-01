@@ -6,7 +6,7 @@ from pathlib import Path
 
 import modal
 import torch
-from scripts import modal_paired_aj as prev
+from scripts.legacy.qwen_pilots import modal_paired_aj as prev
 
 p, g = prev.p, prev.g
 NAME = "taal-partner-graphs-117"

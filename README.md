@@ -231,7 +231,11 @@ architectures/
   taal/         Titans-as-a-Layer Qwen integration
 training/       Typed configs, dataloaders, trainer, and Slurm launchers
 evaluation/     LongMemEval and bridge-memory evaluation tools
-scripts/        Dataset preparation utilities
+scripts/        Data preparation, training and evaluation runners
+  legacy/       Historical experiments isolated from CoNAM inference
 tests/          Architecture, state, training, and evaluation tests
 throwaways/     Vibe-coded, disposable research prototypes
 ```
+
+The [CoNAM code guide](scripts/README.md) traces the frozen model from passage
+encoding to answer generation and locates the earlier Qwen pilots.
