@@ -10,8 +10,8 @@ from transformers.utils.generic import TransformersKwargs
 from architectures.taal.qwen.lora import LoRALinear
 from architectures.taal.configuration import TaalLayerConfig
 from architectures.taal.layer import TaalLayer
-from architectures.taal.static_adapter import StaticResidualAdapter
-from architectures.taal.gated_delta import GatedDeltaAdapter, GatedDeltaState
+from architectures.taal.baselines import build_baseline
+from architectures.taal.gated_delta import GatedDeltaState
 from architectures.titans.state import NeuralMemoryState
 
 
@@ -36,10 +36,8 @@ class TaalQwen3DecoderLayer(Qwen3DecoderLayer):
                     original.in_features, original.out_features, config.lora_rank,
                     config.lora_alpha, bias=original.bias is not None))
         adapter_type = getattr(config, "adapter_type", "memory")
-        if adapter_type == "static":
-            self.taal = StaticResidualAdapter(config.hidden_size, config.static_adapter_width)
-        elif adapter_type == "gated_delta":
-            self.taal = GatedDeltaAdapter(config.hidden_size, config.memory_dim, config.memory_conv_kernel_size)
+        if adapter_type != "memory":
+            self.taal = build_baseline(config)
         else:
             if taal_config is None:
                 raise ValueError("Memory adapters require TaalLayerConfig")
@@ -54,14 +52,6 @@ class TaalQwen3DecoderLayer(Qwen3DecoderLayer):
         prepend_memory_tokens: bool = True,
     ) -> tuple[Float[torch.Tensor, "B S D_model"], NeuralMemoryState | GatedDeltaState | None]:
         """Run the explicit differentiable memory update and residual read."""
-        if isinstance(self.taal, StaticResidualAdapter):
-            if memory_state is not None or memory_read_scale != 1.0:
-                raise ValueError("Static adapters do not support memory interventions")
-            if write_mask is not None and (write_mask.dtype != torch.bool or write_mask.shape != hidden_states.shape[:2]):
-                raise ValueError("write_mask must be bool[B, S]")
-            # Shared padded training batches carry a write mask. A stateless
-            # adapter has no writes to suppress; attention masks handle padding.
-            return self.taal(hidden_states), None
         return self.taal(
             hidden_states,
             state=memory_state,

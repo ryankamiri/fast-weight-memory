@@ -13,8 +13,7 @@ from architectures.shared.qwen.causal_lm import (
     StatefulQwen3ForCausalLM,
 )
 from architectures.taal.layer import TaalLayer
-from architectures.taal.static_adapter import StaticResidualAdapter
-from architectures.taal.gated_delta import GatedDeltaAdapter
+from architectures.taal.baselines import BaselineAdapter
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 from inference.generation import GenerationOutput
 
@@ -52,10 +51,8 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
         super()._init_weights(module)
         if isinstance(module, LoRALinear):
             module.reset_lora_parameters()
-        if isinstance(module, GatedDeltaAdapter):
+        if isinstance(module, BaselineAdapter):
             module.reset_controls()
-        if isinstance(module, StaticResidualAdapter):
-            module.residual_gate.zero_()
         if isinstance(module, TaalLayer):
             # Missing gates must start at zero after HF materializes meta
             # storage. Saved TaaL gates are loaded from the checkpoint as usual.

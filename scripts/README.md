@@ -34,3 +34,11 @@ The pilot runners keep their filenames and experiment identifiers. For example,
 the module path for study 121b is now
 `scripts.legacy.qwen_pilots.modal_cache_parity`. Source fingerprints include file
 paths, so use the recorded revision for exact historical replays.
+
+## Historical static baseline
+
+[Study 65](modal_matched_memory.py) compares TaaL with Gated DeltaNet and a
+[stateless residual MLP](../architectures/taal/legacy/static_adapter.py).
+The MLP controls for extra trainable parameters. Only `adapter_type="static"`
+loads it. Older checkpoints keep their original `static_adapter_width` field
+and parameter names.

@@ -13,8 +13,7 @@ from architectures.shared.qwen.cache import SlidingWindowKVCache
 from architectures.shared.qwen.masking import prepare_sliding_attention_mask
 from architectures.shared.qwen.model import StatefulQwen3Model
 from architectures.taal.layer import TaalLayer
-from architectures.taal.static_adapter import StaticResidualAdapter
-from architectures.taal.gated_delta import GatedDeltaAdapter
+from architectures.taal.baselines import BaselineAdapter
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 
 from .configuration import TaalQwen3Config
@@ -48,10 +47,8 @@ class TaalQwen3Model(StatefulQwen3Model):
         super()._init_weights(module)
         if isinstance(module, LoRALinear):
             module.reset_lora_parameters()
-        if isinstance(module, GatedDeltaAdapter):
+        if isinstance(module, BaselineAdapter):
             module.reset_controls()
-        if isinstance(module, StaticResidualAdapter):
-            module.residual_gate.zero_()
         if isinstance(module, TaalLayer):
             # HF can replace missing meta parameters with empty storage, so
             # constructor zeros are not enough when loading ordinary Qwen.

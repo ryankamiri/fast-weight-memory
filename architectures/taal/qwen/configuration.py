@@ -1,5 +1,6 @@
 from transformers.models.qwen3.configuration_qwen3 import Qwen3Config
 
+from architectures.taal.baselines import validate_adapter
 from architectures.taal.configuration import TaalLayerConfig
 from architectures.titans.configuration import NeuralMemoryConfig
 
@@ -48,14 +49,9 @@ class TaalQwen3Config(Qwen3Config):
                 "max_persistent_kv_tokens must be a nonnegative integer"
             )
 
-        if adapter_type not in ("memory", "static", "gated_delta"):
-            raise ValueError("adapter_type must be memory, static, or gated_delta")
-        if type(static_adapter_width) is not int or static_adapter_width < 1:
-            raise ValueError("static_adapter_width must be positive")
+        validate_adapter(adapter_type, num_persistent_tokens, static_adapter_width)
         if execution_precision not in ("bf16", "fp32"):
             raise ValueError("execution_precision must be bf16 or fp32")
-        if adapter_type in ("static", "gated_delta") and num_persistent_tokens != 0:
-            raise ValueError("Static and gated-delta adapters have no persistent memory tokens")
         if type(lora_rank) is not int or lora_rank < 0:
             raise ValueError("lora_rank must be a nonnegative integer")
         if not 0 < lora_alpha < float("inf"):

@@ -17,6 +17,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from architectures.shared.causal_conv import CausalDepthwiseConv1d
+from architectures.taal.baselines import BaselineAdapter
 
 
 @dataclass
@@ -78,7 +79,7 @@ def gated_delta_rule(
     return torch.cat(outputs, dim=1), matrix
 
 
-class GatedDeltaAdapter(nn.Module):
+class GatedDeltaAdapter(BaselineAdapter):
     def __init__(self, model_dim: int, memory_dim: int, conv_kernel_size: int = 4):
         super().__init__()
         self.memory_dim = memory_dim
