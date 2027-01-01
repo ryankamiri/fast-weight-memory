@@ -7,6 +7,7 @@
 __pycache__/
 *.py[cod]
 /datasets/
+/docs/research/
 /data/taal_conflict_control.jsonl
 /data/taal_conflict_control.metadata.json
 /data/taal_state_probe.jsonl

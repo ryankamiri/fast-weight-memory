@@ -11,7 +11,7 @@ import numpy as np
 import wonderwords
 from tokenizers import Tokenizer
 
-base = Path(__file__).resolve().parents[3] / "experiment_results/taal/128_mone_data"
+base = Path(__file__).resolve().parents[2] / "experiment_results/taal/128_mone_data"
 tok = Tokenizer.from_file(str(base / "tokenizer.json"))
 for file in ("panels.npz", "tokenizer.json"):
     print(file, hashlib.sha256((base / file).read_bytes()).hexdigest())

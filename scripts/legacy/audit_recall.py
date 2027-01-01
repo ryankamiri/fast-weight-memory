@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 
-project = Path(__file__).resolve().parents[3]
+project = Path(__file__).resolve().parents[2]
 evidence = project / "experiment_results/taal"
 
 
