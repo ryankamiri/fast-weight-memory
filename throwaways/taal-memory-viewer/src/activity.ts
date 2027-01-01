@@ -15,7 +15,7 @@ export type ActivitySummary = {
   status: 'measured' | 'disabled' | 'missing';
   strength: number;
   measuredLayers: number;
-  unusuallyActiveLayers: number;
+  unusuallyActiveLayers: number | null;
 };
 
 export function layerSignal(
@@ -47,7 +47,7 @@ export function layerSignal(
     status: 'measured',
     value,
     strength: p99 === undefined ? 0 : intensity(value, p99),
-    referencePercentile: distribution ? percentile(distribution, value) : null,
+    referencePercentile: distribution?.length ? percentile(distribution, value) : null,
   };
 }
 
@@ -59,7 +59,8 @@ export function summarizeActivity(signals: LayerSignal[]): ActivitySummary {
       status: 'measured',
       strength: strongest.reduce((sum, value) => sum + value, 0) / strongest.length,
       measuredLayers: measured.length,
-      unusuallyActiveLayers: measured.filter(signal => (signal.referencePercentile ?? 0) >= 95).length,
+      unusuallyActiveLayers: measured.some(signal => signal.referencePercentile === null)
+        ? null : measured.filter(signal => signal.referencePercentile! >= 95).length,
     };
   }
   return {

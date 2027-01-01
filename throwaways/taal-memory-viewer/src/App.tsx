@@ -38,6 +38,7 @@ function App() {
   const [expandedPrefixes, setExpandedPrefixes] = useState<Set<string>>(new Set());
   const [comparisons, setComparisons] = useState<Comparison[]>([]);
   const [calibration, setCalibration] = useState<SharedCalibration | null>(null);
+  const [calibrationLoading, setCalibrationLoading] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -105,9 +106,11 @@ function App() {
     if (!referenceKey) return;
     let cancelled = false;
     setCalibration(null);
+    setCalibrationLoading(true);
     calibrateRuns(referenceRuns)
       .then(result => { if (!cancelled) setCalibration(result); })
-      .catch(cause => { if (!cancelled) setError(String(cause)); });
+      .catch(cause => { if (!cancelled) setError(String(cause)); })
+      .finally(() => { if (!cancelled) setCalibrationLoading(false); });
     return () => { cancelled = true; };
   }, [referenceKey]);
 
@@ -231,7 +234,7 @@ function App() {
         </section>}
         <section className="viewbar"><div className="view-controls"><div className="segmented"><button className={mode === 'writes' ? 'active' : ''} onClick={() => { setMode('writes'); setLayer(null); }}>Memory writes</button><button className={mode === 'reads' ? 'active' : ''} onClick={() => { setMode('reads'); setLayer(null); }}>Memory reads</button></div></div><div className="search"><input aria-label="Find text" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') jumpToSearch(); }} placeholder="Find text in episode" /><button onClick={jumpToSearch}>Find</button></div></section>
         <div className="content-grid">
-          <section className="trajectory-panel"><div className="panel-heading"><div><span className="eyebrow">SEQUENCE</span><h2>Token trajectory</h2></div><span>Click a token to inspect its signal</span></div><div className="trajectory" aria-label="Token trajectory" aria-busy={!calibration}>
+          <section className="trajectory-panel"><div className="panel-heading"><div><span className="eyebrow">SEQUENCE</span><h2>Token trajectory</h2></div><span>Click a token to inspect its signal</span></div>{!calibration && <p className="profile-summary" role="status">{calibrationLoading ? 'Loading shared scale — token colors are not ready. Raw measurements remain available.' : 'Shared scale unavailable — token colors do not indicate signal strength.'}</p>}<div className="trajectory" aria-label="Token trajectory" aria-busy={calibrationLoading}>
             {visibleTokens.map(token => {
               const tokenWrites = writesAt.get(token.position) ?? new Map<number, WriteEvent>();
               const tokenReads = readsAt.get(token.position) ?? new Map<number, ReadEvent>();
@@ -260,8 +263,8 @@ function App() {
               {selectedToken?.phase === 'generated' && <div className="prediction-note">The preceding prompt token's read influenced this prediction. Reads and writes on the predicted token happen only after it is fed back.{predictingToken && <button onClick={() => { setSelection({ kind: 'text', position: predictingToken.position }); document.getElementById(`token-${predictingToken.position}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>Inspect predicting token</button>}</div>}
               {selectedToken && <div className="selected-text"><span>TEXT FRAGMENT</span><strong>{JSON.stringify(selectedToken.text)}</strong><small>ID {selectedToken.token_id} · {selectedToken.phase}</small></div>}
               {!(selection.kind === 'internal' && mode === 'reads') && <>
-                <p className="profile-summary">{selectedActivity.measuredLayers} of {layers.length} layers measured · {selectedActivity.unusuallyActiveLayers} above their 95th percentile</p>
-                <LayerProfile mode={mode} signals={selectedSignals} selectedLayer={layer} onSelect={setLayer} />
+                <p className="profile-summary">{selectedActivity.measuredLayers} of {layers.length} layers measured · {selectedActivity.unusuallyActiveLayers === null || !calibration ? (calibrationLoading ? 'Loading shared scale…' : 'Shared scale unavailable') : `${selectedActivity.unusuallyActiveLayers} above their 95th percentile`}</p>
+                <LayerProfile mode={mode} signals={selectedSignals} selectedLayer={layer} onSelect={setLayer} calibrationLoading={calibrationLoading} />
               </>}
               {layer === null && !(selection.kind === 'internal' && mode === 'reads') && <p className="unavailable">Select a layer bar for its raw measurements.</p>}
               {mode === 'writes' && layer !== null && (selectedWrite
@@ -269,7 +272,7 @@ function App() {
                     <h3 className="layer-detail-heading">Layer {layer} · write details</h3>
                     {(selectedWrite.chunk_size ?? 1) > 1 && <p className="inspector-note">This token contributes to a {selectedWrite.chunk_size}-token gradient. Weights change only at the chunk boundary; the boundary's net change belongs to the whole chunk.</p>}
                     <Metric label="NEW WRITE · ||−gₜ||" value={selectedWrite.write_enabled ? number(selectedWrite.proposed_write_norm) : 'Masked'} note="Includes learned write strength" />
-                    <Metric label="REFERENCE PERCENTILE" value={selectedWrite.write_enabled && calibration ? `${number(percentile(refValues ?? [], selectedWrite.proposed_write_norm), 3)}%` : 'Unavailable'} note="Rank among reference writes, not usefulness" />
+                    <Metric label="REFERENCE PERCENTILE" value={selectedWrite.write_enabled && calibration && refValues?.length ? `${number(percentile(refValues ?? [], selectedWrite.proposed_write_norm), 3)}%` : selectedWrite.write_enabled && calibrationLoading ? 'Loading scale…' : 'Unavailable'} note="Rank among reference writes, not usefulness" />
                     <Metric label="PREVIOUS ||W||" value={number(selectedWrite.previous_weight_norm)} />
                     <Metric label="WRITE / PREVIOUS" value={number(selectedWrite.previous_weight_norm ? selectedWrite.proposed_write_norm / selectedWrite.previous_weight_norm : null)} />
                     <Metric label={selectedWrite.chunk_boundary && (selectedWrite.chunk_size ?? 1) > 1 ? 'CHUNK NET CHANGE · ||ΔW||' : 'NET CHANGE · ||ΔWₜ||'} value={number(selectedWrite.net_weight_change_norm)} note={selectedWrite.chunk_boundary ? 'Includes momentum and forgetting' : 'No weight update before this chunk boundary'} />
@@ -286,7 +289,7 @@ function App() {
                     <Metric label="INJECTED ||δ||" value={number(selectedRead.injected_norm)} note="After gate and read scale" />
                     <Metric label="INCOMING ||h||" value={number(selectedRead.incoming_norm)} />
                     <Metric label="RELATIVE INJECTION" value={number(selectedRead.relative_injection)} />
-                    <Metric label="REFERENCE PERCENTILE" value={selectedRead.enabled && calibration && selectedRead.relative_injection != null ? `${number(percentile(refValues ?? [], selectedRead.relative_injection), 3)}%` : 'Unavailable'} />
+                    <Metric label="REFERENCE PERCENTILE" value={selectedRead.enabled && calibration && refValues?.length && selectedRead.relative_injection != null ? `${number(percentile(refValues ?? [], selectedRead.relative_injection), 3)}%` : selectedRead.enabled && calibrationLoading ? 'Loading scale…' : 'Unavailable'} />
                     <Metric label="READ SCALE" value={number(selectedRead.read_scale)} />
                     <Metric label="RESIDUAL GATE" value={number(selectedRead.residual_gate)} />
                   </div>

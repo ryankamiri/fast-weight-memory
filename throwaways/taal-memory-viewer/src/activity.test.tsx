@@ -35,6 +35,38 @@ describe('all-layer token activity', () => {
     expect(summarizeActivity([missing]).status).toBe('missing');
   });
 
+  it('shows raw measurements while the shared scale loads without reporting zero percent', () => {
+    const read = { ...demoEpisode.reads[0], enabled: true, relative_injection: 0.1 };
+    const signal = layerSignal(0, 'reads', new Map(), new Map([[0, read]]), null);
+    expect(signal.status).toBe('measured');
+    expect(signal.value).toBe(0.1);
+    expect(summarizeActivity([signal]).unusuallyActiveLayers).toBeNull();
+    const html = renderToStaticMarkup(<LayerProfile mode="reads" signals={[signal]} selectedLayer={null} onSelect={() => {}} calibrationLoading />);
+    expect(html).toContain('Loading scale');
+    expect(html).toContain('0.100 raw signal, loading shared scale');
+    expect(html).not.toContain('percent of shared P99');
+    expect(html).not.toContain('0.0th percentile');
+    expect(html).not.toContain('width:0%');
+    const loaded = layerSignal(0, 'reads', new Map(), new Map([[0, read]]), calibration);
+    expect(loaded.value).toBe(signal.value);
+    expect(loaded.strength).toBe(0.5);
+    expect(summarizeActivity([loaded]).unusuallyActiveLayers).toBe(0);
+  });
+
+  it('distinguishes unavailable reference data from disabled and missing signals', () => {
+    const read = { ...demoEpisode.reads[0], enabled: true, relative_injection: 0.1 };
+    const signal = layerSignal(27, 'reads', new Map(), new Map([[27, read]]), calibration);
+    const disabled = layerSignal(0, 'reads', new Map(), new Map([[0, { ...read, enabled: false }]]), null);
+    const missing = layerSignal(1, 'reads', new Map(), new Map(), null);
+    const html = renderToStaticMarkup(<LayerProfile mode="reads" signals={[signal, disabled, missing]} selectedLayer={null} onSelect={() => {}} />);
+    expect(html).toContain('Scale unavailable');
+    expect(html).toContain('Layer 0: disabled');
+    expect(html).toContain('Layer 1: missing');
+    expect(html).not.toContain('loading shared scale');
+    expect(html).not.toContain('percent of shared P99');
+    expect(summarizeActivity([signal, disabled, missing]).unusuallyActiveLayers).toBeNull();
+  });
+
   it('renders ordered layer bars with separate disabled and missing labels', () => {
     const signals = [
       { layer: 0, status: 'measured' as const, value: 2, strength: 0.5, referencePercentile: 80 },
