@@ -7,9 +7,9 @@ import torch
 from transformers import AutoTokenizer
 from evaluation.models import load_model
 from evaluation.storage import atomic_json,file_sha256
-from evaluation.taal.selection_acquisition import initialize_arm,update,evaluate,NativeFeatures,fit_query_reader
-from evaluation.taal.independent_reader import state_gram,fit_reader
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.selection_acquisition import initialize_arm,update,evaluate,NativeFeatures,fit_query_reader
+from evaluation.legacy.taal.independent_reader import state_gram,fit_reader
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 from scripts.modal_fixed_readout import validate
 from scripts.modal_independent_reader import checked_data
 from scripts.modal_binding_lora import verify_inference_checkpoint,diagnostic_config
@@ -96,7 +96,7 @@ def train(request,parent,dataset_digest,arm):
             for i,c in enumerate(contexts):
                 if c['split']!='test':continue
                 with NativeFeatures(model) as capture:
-                    from evaluation.taal.selection_acquisition import logits_for
+                    from evaluation.legacy.taal.selection_acquisition import logits_for
                     logits_for(model,contexts,[(i,0),(i,1)])
                 trace.append({'id':c['id'],'features':capture.stacked()})
         torch.save(trace,output/'answer-driving-traces.pt')
@@ -130,7 +130,7 @@ def diagnose(request,parent,dataset_digest):
                     'probe':'one head with no explicit A/B selector, train-only normalization and validation selection',
                     'limits':'probe decodability is not causal utility, differing feature dimension and conditioning'})
         features={};native=[];items=[(i,j) for i in range(len(contexts)) for j in (0,1)]
-        from evaluation.taal.selection_acquisition import logits_for
+        from evaluation.legacy.taal.selection_acquisition import logits_for
         with torch.no_grad():
             for start in range(0,len(items),4):
                 if time.time()>started+1080:raise TimeoutError('Diagnostic work cap reached')

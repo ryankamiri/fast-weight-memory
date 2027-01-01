@@ -20,7 +20,7 @@ class PreflightTokenizer:
 class ExplorerPreflightTests(unittest.TestCase):
     def test_longmemeval_checkpoint_preflight_end_to_end(self):
         root = Path(__file__).resolve().parents[1]
-        config = root / "evaluation/configs/taal/longmemeval.yaml"
+        config = root / "evaluation/legacy/configs/taal/longmemeval.yaml"
         row = {
             "question_id": "first", "question": "Label?", "answer": "amber",
             "question_date": "2026/01/02 (Fri) 12:00",
@@ -165,7 +165,7 @@ class ExplorerPreflightTests(unittest.TestCase):
 
     def test_diagnostic_launchers_request_short_h200_and_preflight(self):
         root = Path(__file__).resolve().parents[1]
-        for domain in ("training", "evaluation"):
+        for domain in ("training", "evaluation/legacy"):
             launcher = (root / domain / "sbatch/taal/fs_qwen_delayed_recall_timing_short.sbatch").read_text()
             self.assertIn("#SBATCH --partition=gpu-short", launcher)
             self.assertIn("#SBATCH --gres=gpu:h200:1", launcher)
@@ -180,7 +180,7 @@ class ExplorerPreflightTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         for domain, filename in (
             ("training", "fs_qwen_delayed_recall_overfit.sbatch"),
-            ("evaluation", "fs_qwen_delayed_recall_scores.sbatch"),
+            ("evaluation/legacy", "fs_qwen_delayed_recall_scores.sbatch"),
         ):
             launcher = (root / domain / "sbatch/taal" / filename).read_text()
             for setting in (

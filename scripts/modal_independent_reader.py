@@ -8,7 +8,7 @@ from jaxtyping import Float, Int
 import torch
 from evaluation.storage import atomic_json,file_sha256
 from evaluation.models import load_model
-from evaluation.taal.independent_reader import capture_features,state_gram,fit_reader,prediction_metrics,validate_design
+from evaluation.legacy.taal.independent_reader import capture_features,state_gram,fit_reader,prediction_metrics,validate_design
 from scripts.modal_binding_lora import verify_inference_checkpoint,diagnostic_config
 from scripts.modal_training import image as base_image,ROOT,artifacts,volumes
 from scripts.modal_matched_memory import claim,persist_summary

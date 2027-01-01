@@ -6,9 +6,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CPT = ROOT / "evaluation/sbatch/taal/fs_qwen_cpt_audit_short.sbatch"
+CPT = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_cpt_audit_short.sbatch"
 TRAIN = ROOT / "training/sbatch/taal/fs_qwen_workshop_short.sbatch"
-AUDIT = ROOT / "evaluation/sbatch/taal/fs_qwen_workshop_short.sbatch"
+AUDIT = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_workshop_short.sbatch"
 
 
 class LauncherTests(unittest.TestCase):

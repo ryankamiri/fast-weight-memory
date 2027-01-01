@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from transformers import AutoTokenizer
 from evaluation.models import load_model
 from evaluation.storage import atomic_json, file_sha256
-from evaluation.taal.selection_acquisition import (
+from evaluation.legacy.taal.selection_acquisition import (
     initialize_arm,
     NativeFeatures,
     logits_for,

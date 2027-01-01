@@ -42,7 +42,7 @@ class TaalLayerAttributionTests(unittest.TestCase):
             for bad in (None, True, -1, 26, 28):
                 with self.assertRaises(ValueError):
                     audit_conditions(suite, num_layers=28, target_layer=bad)
-            config = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{suite}.yaml").read_text())
+            config = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
             self.assertTrue(config["save_traces"])
             self.assertEqual(config["dataset"]["end"] - config["dataset"]["start"], 16)
             self.assertEqual(config["target_layer"], 27)
@@ -147,7 +147,7 @@ class TaalLayerAttributionTests(unittest.TestCase):
         self.assertEqual([layer.taal.neural_memory._process_chunk for layer in model.model.layers], originals)
 
     def test_launcher_guards_checkpoint_data_and_propagates_command_failure(self):
-        launcher_path = ROOT / "evaluation/sbatch/taal/fs_qwen_d_attribution_short.sbatch"
+        launcher_path = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_d_attribution_short.sbatch"
         launcher = launcher_path.read_text()
         syntax = subprocess.run(["bash", "-n", str(launcher_path)], capture_output=True, text=True)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
@@ -202,7 +202,7 @@ config=fixture
                 dataset = root / "data.jsonl"
                 dataset.write_text("\n".join(json.dumps(e) for e in examples))
                 dataset.with_suffix(".metadata.json").write_text(json.dumps({"tokenizer": "CPU fixture", "tokenizer_revision": "a" * 40}))
-                settings = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{suite}.yaml").read_text())
+                settings = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
                 settings["dataset"]["path"] = str(dataset)
                 settings["execution_block_size"] = 3
                 config = root / "config.yaml"

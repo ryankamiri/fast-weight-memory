@@ -10,7 +10,8 @@ from pathlib import Path
 import modal
 
 from evaluation.storage import atomic_json, file_sha256
-from scripts.cloud_training import ARTIFACT_VOLUME, CACHE_VOLUME, DATASET_VOLUME, EXECUTION_DICT, WANDB_SECRET
+from scripts.cloud_layout import ARTIFACT_VOLUME, CACHE_VOLUME
+from scripts.cloud_training import DATASET_VOLUME, EXECUTION_DICT, WANDB_SECRET
 from scripts.single_fact_preflight import check_inputs
 from scripts.varied_retrieval_preflight import check_inputs as check_varied_inputs
 

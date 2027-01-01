@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import build_examples
-from evaluation.taal.prepare_conflict_distance import prepare
-from evaluation.taal.read_path_diagnostic import relocate_fact
+from evaluation.legacy.taal.prepare_conflict_distance import prepare
+from evaluation.legacy.taal.read_path_diagnostic import relocate_fact
 from training.config import BridgeMemoryDataConfig, BridgeMemoryLossConfig, BridgeMemoryRecordRange
 
 
@@ -47,7 +47,7 @@ class TaalDiagnosticSetupsTests(unittest.TestCase):
 
     def test_distance_preparation_keeps_matched_swap_and_traces(self):
         with tempfile.TemporaryDirectory() as folder:
-            with patch("evaluation.taal.prepare_conflict_distance.write_dataset") as write:
+            with patch("evaluation.legacy.taal.prepare_conflict_distance.write_dataset") as write:
                 dataset, config_path = prepare(gap=512, output_dir=Path(folder))
             write.assert_called_once_with(
                 dataset, pairs=8, window=128, gap=512, allow_visible=False,

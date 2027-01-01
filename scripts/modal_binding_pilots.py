@@ -11,12 +11,12 @@ from torch.nn import functional as F
 from transformers import AutoTokenizer
 from evaluation.models import load_model
 from evaluation.storage import atomic_json, file_sha256
-from evaluation.taal.selection_acquisition import (
+from evaluation.legacy.taal.selection_acquisition import (
     initialize_arm,
     NativeFeatures,
     logits_for,
 )
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 from scripts.modal_fixed_readout import validate
 from scripts.modal_independent_reader import checked_data
 from scripts.modal_binding_lora import verify_inference_checkpoint, diagnostic_config

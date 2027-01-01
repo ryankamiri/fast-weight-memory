@@ -340,7 +340,7 @@ class ExposureTests(unittest.TestCase):
             self.assertIn("Four free submission slots", full.stderr.decode())
             self.assertFalse((root / "output/retrieval-exposure-capacity").exists())
             self.assertEqual(len(receipts.read_text().splitlines()), 4)
-        for path in (script, Path("training/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch"), Path("evaluation/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch")):
+        for path in (script, Path("training/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch"), Path("evaluation/legacy/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch")):
             subprocess.run(["bash", "-n", str(path)], check=True)
 
 

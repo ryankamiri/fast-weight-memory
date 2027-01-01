@@ -138,7 +138,7 @@ def run_controls(checkpoint, output, allocation):
     if (output / "complete.json").is_file():
         return True
     command = [sys.executable, "-m", "evaluation.taal.state_audit",
-               "--config", "evaluation/configs/taal/single_fact.yaml",
+               "--config", "evaluation/legacy/configs/taal/single_fact.yaml",
                "--checkpoint", str(checkpoint), "--output-dir", str(output)]
     process = None
 

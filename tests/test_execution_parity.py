@@ -12,7 +12,7 @@ from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from evaluation.taal.execution_parity import (
+from evaluation.legacy.taal.execution_parity import (
     PRECISIONS, compare_execution, execute_path, execution_precision,
 )
 from scripts.retrieval_execution_parity import (
@@ -189,7 +189,7 @@ class ExecutionParityTests(unittest.TestCase):
             second = subprocess.run(command, cwd=root, env=environment, capture_output=True)
             self.assertNotEqual(second.returncode, 0)
             self.assertEqual(len(receipts.read_text().splitlines()), 3)
-        for path in (script, Path("evaluation/sbatch/taal/fs_qwen_execution_parity_short.sbatch")):
+        for path in (script, Path("evaluation/legacy/sbatch/taal/fs_qwen_execution_parity_short.sbatch")):
             subprocess.run(["bash", "-n", str(path)], check=True)
 
 

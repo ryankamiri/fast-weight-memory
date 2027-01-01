@@ -8,7 +8,7 @@ import modal
 import torch
 from evaluation.storage import atomic_json,file_sha256
 from evaluation.models import load_model
-from evaluation.taal.chunk_binding_probe import run_pair
+from evaluation.legacy.taal.chunk_binding_probe import run_pair
 from scripts.modal_binding_lora import image,cohorts_for,verify_inference_checkpoint,diagnostic_config
 from scripts.modal_matched_memory import claim,persist_summary
 from scripts.modal_training import artifacts,volumes

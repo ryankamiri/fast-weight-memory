@@ -16,7 +16,7 @@ import time
 import modal
 
 from evaluation.storage import append_result, atomic_json, ensure_manifest
-from scripts.cloud_training import ARTIFACT_VOLUME
+from scripts.cloud_layout import ARTIFACT_VOLUME
 
 
 STARTUP_INTERVAL = 300

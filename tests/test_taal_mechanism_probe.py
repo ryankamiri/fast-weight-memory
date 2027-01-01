@@ -4,7 +4,7 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
-from evaluation.taal.mechanism_probe import inspect_episode
+from evaluation.legacy.taal.mechanism_probe import inspect_episode
 
 
 class Tokenizer:

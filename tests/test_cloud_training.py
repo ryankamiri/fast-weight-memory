@@ -15,8 +15,9 @@ from jaxtyping import UInt8
 import torch
 
 from evaluation.storage import atomic_json
+from scripts.cloud_layout import excluded_source
 from scripts.cloud_training import (
-    CloudRun, completed_stage, excluded_source, execute_stage, reserve_attempt,
+    CloudRun, completed_stage, execute_stage, reserve_attempt,
     stage_environment,
 )
 from scripts import modal_training

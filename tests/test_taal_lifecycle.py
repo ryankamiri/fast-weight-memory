@@ -52,7 +52,7 @@ class TaalLifecycleTests(unittest.TestCase):
             conditions = audit_conditions(suite)
             self.assertEqual(len(conditions), count)
             self.assertEqual(len({condition.name for condition in conditions}), count)
-            config = yaml.safe_load(Path(f"evaluation/configs/taal/conflict_{suite}.yaml").read_text())
+            config = yaml.safe_load(Path(f"evaluation/legacy/configs/taal/conflict_{suite}.yaml").read_text())
             self.assertEqual(config["audit_suite"], suite)
             self.assertIs(config["save_traces"], True)
             self.assertNotIn("expected_examples", config)

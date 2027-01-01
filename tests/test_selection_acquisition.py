@@ -3,8 +3,8 @@ import json
 from jaxtyping import Int
 import torch
 from tests.test_fixed_readout import fixture
-from evaluation.taal.selection_acquisition import initialize_arm,update,evaluate,NativeFeatures,logits_for,fit_query_reader
-from evaluation.taal.independent_reader import state_gram
+from evaluation.legacy.taal.selection_acquisition import initialize_arm,update,evaluate,NativeFeatures,logits_for,fit_query_reader
+from evaluation.legacy.taal.independent_reader import state_gram
 from scripts.modal_selection_acquisition import recipe,checkpoint
 
 

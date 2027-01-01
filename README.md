@@ -176,7 +176,19 @@ queries appear; the resulting records can be used by either memory architecture.
 
 ## Evaluation
 
-The evaluation suite supports:
+### CoNAM paper
+
+[Replay the paper results](evaluation/conam/README.md) from the local archive
+of predictions, write traces and training receipts. This runs on CPU without
+starting inference or contacting any cloud service.
+
+```bash
+python -m evaluation.conam.reproduce
+```
+
+### Historical LongMemEval and bridge-memory experiments
+
+The historical evaluation suite supports:
 
 - LongMemEval generation and grading;
 - full-attention and sliding-window Qwen baselines;
@@ -201,9 +213,9 @@ Example Explorer submissions:
 
 ```bash
 mkdir -p logs
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_full.sbatch checkpoints/FULL_RUN/best
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_swa.sbatch checkpoints/SWA_RUN/best
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa.sbatch checkpoints/TTCD_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_full.sbatch checkpoints/FULL_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_swa.sbatch checkpoints/SWA_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa.sbatch checkpoints/TTCD_RUN/best
 ```
 
 Predictions and judgments are written under `output/longmemeval/`. Saved
@@ -230,7 +242,11 @@ architectures/
   titans/       Online neural-memory implementation
   taal/         Titans-as-a-Layer Qwen integration
 training/       Typed configs, dataloaders, trainer, and Slurm launchers
-evaluation/     LongMemEval and bridge-memory evaluation tools
+evaluation/
+  conam/        Offline paper metrics, verification and plots
+  shared/       Benchmark runners and official scorers
+  taal/         Training and trace dependencies
+  legacy/       Historical experiments, configs and Slurm launchers
 scripts/        Data preparation, training and evaluation runners
   legacy/       Historical experiments isolated from CoNAM inference
 tests/          Architecture, state, training, and evaluation tests

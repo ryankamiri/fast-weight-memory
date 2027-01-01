@@ -7,7 +7,7 @@ import torch
 from transformers import AutoTokenizer
 from evaluation.models import load_model
 from evaluation.storage import atomic_json, file_sha256
-from evaluation.taal.selection_acquisition import initialize_arm, logits_for, NativeFeatures
+from evaluation.legacy.taal.selection_acquisition import initialize_arm, logits_for, NativeFeatures
 from scripts.modal_pair_coverage import image, volumes, claim, artifacts, persist_summary, measure
 from scripts.modal_binding_lora import diagnostic_config, verify_inference_checkpoint
 

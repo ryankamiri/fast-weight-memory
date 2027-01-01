@@ -21,7 +21,7 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from evaluation.data import prepare_example
-from evaluation.run import generate_example
+from evaluation.legacy.run import generate_example
 from evaluation.shared.__main__ import main
 from evaluation.shared.backends import QwenBackend
 from evaluation.shared.benchmarks import (

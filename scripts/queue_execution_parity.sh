@@ -22,7 +22,7 @@ mkdir "$root"
 git rev-parse HEAD > "$root/submitted-source.txt"
 for arm in A B C; do
     receipt=$(sbatch --parsable --job-name="taal-path-$arm" \
-        evaluation/sbatch/taal/fs_qwen_execution_parity_short.sbatch "$arm" "$root/$arm")
+        evaluation/legacy/sbatch/taal/fs_qwen_execution_parity_short.sbatch "$arm" "$root/$arm")
     job=${receipt%%;*}
     if [[ ! "$job" =~ ^[0-9]+$ ]]; then
         echo "Unexpected Slurm receipt: $receipt; inspect before retrying" >&2

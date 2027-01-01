@@ -11,7 +11,7 @@ import torch
 from torch.nn import functional as F
 
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256
-from evaluation.taal.execution_parity import tensor_difference
+from evaluation.legacy.taal.execution_parity import tensor_difference
 from scripts.retrieval_execution_parity import completed_case, diagnostic_rows, run_case
 from scripts.retrieval_exposure_audit import checked_rows, generation_audit, load_checkpoint
 from scripts.retrieval_parallel_audit import release

@@ -34,7 +34,7 @@ class ReadAcquisitionTests(unittest.TestCase):
 
     def test_conditions_and_real_config_counts(self):
         for suite, count in (("read_snapshots", 98), ("writer_cross", 14)):
-            config = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{suite}.yaml").read_text())
+            config = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
             self.assertTrue(config["save_traces"])
             conditions = audit_conditions(suite, num_layers=28, target_layer=27, query_token_count=20)
             self.assertEqual(conditions[:6], AUDIT_CONDITIONS)
@@ -165,7 +165,7 @@ class ReadAcquisitionTests(unittest.TestCase):
                 dataset = root / "data.jsonl"
                 dataset.write_text("\n".join(json.dumps(e) for e in examples))
                 dataset.with_suffix(".metadata.json").write_text(json.dumps({"tokenizer": "CPU fixture", "tokenizer_revision": "a" * 40}))
-                settings = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{suite}.yaml").read_text())
+                settings = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
                 settings["dataset"]["path"] = str(dataset)
                 settings["execution_block_size"] = 3
                 config = root / "config.yaml"

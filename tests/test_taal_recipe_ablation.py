@@ -85,7 +85,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
                 self.assertTrue(actual.training.save_traces)
                 self.assertEqual(actual.data.train.end, 16)
                 self.assertEqual(actual.data.val.end, 16)
-        audit = yaml.safe_load((ROOT / "evaluation/configs/taal/recipe_matched_audit.yaml").read_text())
+        audit = yaml.safe_load((ROOT / "evaluation/legacy/configs/taal/recipe_matched_audit.yaml").read_text())
         self.assertEqual(audit["dataset"]["path"], reference.data.dataset_id)
         self.assertEqual(audit["execution_block_size"], 32)
         self.assertEqual(audit["swap_group_field"], "record_name")
@@ -164,7 +164,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
             self.assertEqual(saves.best_metric_value, 1.0)
 
     def test_matched_launcher_refuses_wrong_or_exception_parent_step(self):
-        launcher = (ROOT / "evaluation/sbatch/taal/fs_qwen_recipe_matched_audit_short.sbatch").read_text()
+        launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_recipe_matched_audit_short.sbatch").read_text()
         for field in ("#SBATCH --partition=gpu-short", "#SBATCH --gres=gpu:h200:1",
                       "#SBATCH --time=02:00:00", "HF_HOME", "http_proxy", "https_proxy",
                       "utils.explorer_preflight", "git rev-parse HEAD"):
@@ -191,7 +191,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
             device=lambda *args: torch.device("cpu"), tensor=torch.tensor,
             long=torch.long, logsumexp=torch.logsumexp,
         )
-        audit_recipe = yaml.safe_load((ROOT / "evaluation/configs/taal/recipe_matched_audit.yaml").read_text())
+        audit_recipe = yaml.safe_load((ROOT / "evaluation/legacy/configs/taal/recipe_matched_audit.yaml").read_text())
         initial = None
         for cell in CELLS:
             with self.subTest(cell=cell), tempfile.TemporaryDirectory() as directory:

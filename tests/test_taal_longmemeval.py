@@ -14,7 +14,7 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from evaluation.data import PROMPT_VERSION
 from evaluation.models import configure_model, load_model
-from evaluation.run import generate_example, main
+from evaluation.legacy.run import generate_example, main
 from evaluation.shared.generation import resolve_generation_settings
 from evaluation.taal.longmemeval import create_trace_exporter, select_dataset
 
@@ -34,7 +34,7 @@ class TaalLongMemEvalTests(unittest.TestCase):
         self.assertEqual(config.num_hidden_layers, 28)
         for suffix in ("", "_half_reads", "_no_reads", "_smoke"):
             with self.subTest(suffix=suffix):
-                recipe = yaml.safe_load((root / f"evaluation/configs/taal/longmemeval{suffix}.yaml").read_text())
+                recipe = yaml.safe_load((root / f"evaluation/legacy/configs/taal/longmemeval{suffix}.yaml").read_text())
                 configure_model(config, recipe["mode"], recipe["model"])
                 generation = resolve_generation_settings(recipe["generation"], config.working_memory_size)
                 self.assertEqual(generation["execution_block_size"], 32)
@@ -231,21 +231,21 @@ class TaalLongMemEvalTests(unittest.TestCase):
 
     def test_config_and_launcher(self):
         root = Path(__file__).resolve().parents[1]
-        settings = yaml.safe_load((root / "evaluation/configs/taal/longmemeval.yaml").read_text())
+        settings = yaml.safe_load((root / "evaluation/legacy/configs/taal/longmemeval.yaml").read_text())
         self.assertEqual(settings["mode"], "taal")
         self.assertTrue(settings["save_traces"])
         self.assertFalse(settings["model"]["retain_task_prefix"])
         self.assertEqual(settings["dataset"]["split"], "test")
         self.assertIsNone(settings["dataset"]["end"])
-        launcher = (root / "evaluation/sbatch/taal/fs_qwen_longmemeval_short.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_longmemeval_short.sbatch").read_text()
         self.assertIn("--partition=gpu-short", launcher)
         self.assertIn("--gres=gpu:h200:1", launcher)
         self.assertIn("utils.explorer_preflight", launcher)
-        self.assertIn("evaluation/configs/taal/longmemeval.yaml", launcher)
+        self.assertIn("evaluation/legacy/configs/taal/longmemeval.yaml", launcher)
         self.assertIn('config="${3:-', launcher)
         self.assertIn('"${@:4}"', launcher)
         for name, scale in (("half_reads", 0.5), ("no_reads", 0.0)):
-            variant = yaml.safe_load((root / f"evaluation/configs/taal/longmemeval_{name}.yaml").read_text())
+            variant = yaml.safe_load((root / f"evaluation/legacy/configs/taal/longmemeval_{name}.yaml").read_text())
             self.assertEqual(variant["model"]["memory_read_scale"], scale)
             variant["model"]["memory_read_scale"] = 1.0
             self.assertEqual(variant, settings)
@@ -269,7 +269,7 @@ class TaalLongMemEvalTests(unittest.TestCase):
                 "dataset": {"repo_id": "offline", "variant": "oracle", "revision": "test"},
                 "judge": {"model": "gpt-5.6-terra", "concurrency": 1},
             }))
-            arguments = ["evaluation.run", "--config", str(config_path), "--checkpoint", str(checkpoint),
+            arguments = ["evaluation.legacy.run", "--config", str(config_path), "--checkpoint", str(checkpoint),
                          "--output-dir", str(root / "output"), "--generate-only"]
 
             def cpu_generate(model, tokenizer, example, settings, device, exporter):
@@ -277,16 +277,16 @@ class TaalLongMemEvalTests(unittest.TestCase):
 
             with (
                 patch("sys.argv", arguments),
-                patch("evaluation.run.load_dotenv"),
-                patch("evaluation.run.hf_hub_download", return_value=str(metadata_path)),
-                patch("evaluation.run.load_dataset", return_value=dataset),
-                patch("evaluation.run.prepare_example", return_value=self.example),
-                patch("evaluation.run.AutoTokenizer.from_pretrained", return_value=Tokenizer()),
-                patch("evaluation.run.torch.cuda.is_available", return_value=True),
-                patch("evaluation.run.seed_everything"),
-                patch("evaluation.run.load_model", return_value=self.model) as loader,
+                patch("evaluation.legacy.run.load_dotenv"),
+                patch("evaluation.legacy.run.hf_hub_download", return_value=str(metadata_path)),
+                patch("evaluation.legacy.run.load_dataset", return_value=dataset),
+                patch("evaluation.legacy.run.prepare_example", return_value=self.example),
+                patch("evaluation.legacy.run.AutoTokenizer.from_pretrained", return_value=Tokenizer()),
+                patch("evaluation.legacy.run.torch.cuda.is_available", return_value=True),
+                patch("evaluation.legacy.run.seed_everything"),
+                patch("evaluation.legacy.run.load_model", return_value=self.model) as loader,
                 patch.object(self.model, "to", return_value=self.model),
-                patch("evaluation.run.generate_example", side_effect=cpu_generate),
+                patch("evaluation.legacy.run.generate_example", side_effect=cpu_generate),
             ):
                 main()
                 main()

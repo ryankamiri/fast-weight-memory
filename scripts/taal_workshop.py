@@ -177,7 +177,7 @@ def summarize_audit(directory: Path, examples: list[dict]) -> dict:
 
 
 def run_audit(checkpoint: Path, directory: Path, original_unclipped: bool = False) -> dict:
-    settings = yaml.safe_load(Path("evaluation/configs/taal/workshop.yaml").read_text())
+    settings = yaml.safe_load(Path("evaluation/legacy/configs/taal/workshop.yaml").read_text())
     examples = read_jsonl(ROOT / "evaluation.jsonl")
     if original_unclipped:
         settings.pop("memory_max_write_grad_norm")

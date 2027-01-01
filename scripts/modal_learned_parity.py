@@ -14,7 +14,7 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.models import load_model
 from evaluation.shared.retrieval_diagnostics import answer_loss, compare_logits
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256
-from evaluation.taal.execution_parity import compare_execution, execute_path
+from evaluation.legacy.taal.execution_parity import compare_execution, execute_path
 from scripts.cloud_training import CloudRun, source_fingerprint
 from scripts.modal_training import ROOT, artifacts, cache, executions, image, prepare_workspace, volumes
 from scripts.retrieval_execution_parity import compare_kv, prediction_details

@@ -31,7 +31,7 @@ submit() {
     fi
     printf '%s\t%s\n' "$label" "$submitted_job" | tee -a "$root/jobs.tsv"
 }
-audit=evaluation/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch
+audit=evaluation/legacy/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch
 train=training/sbatch/taal/fs_qwen_retrieval_exposure_short.sbatch
 # Acquisition and CUDA execution parity are separate experiments. Keep the
 # diagnostics running independently; only each completed training budget gates

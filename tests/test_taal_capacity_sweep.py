@@ -96,7 +96,7 @@ class TaalCapacitySweepTests(unittest.TestCase):
                 self.assertEqual(config.data.seq_len, 96 if gap == 64 else 224)
                 self.assertTrue(all(len(row["input_ids"]) + 1 <= config.data.seq_len
                                     for row in self.examples[name]))
-                evaluation = yaml.safe_load((self.root / f"evaluation/configs/taal/capacity_{name}_audit.yaml").read_text())
+                evaluation = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/capacity_{name}_audit.yaml").read_text())
                 self.assertEqual(evaluation["dataset"]["path"], config.data.dataset_id)
                 self.assertEqual(evaluation["dataset"]["end"], config.data.val.end)
                 self.assertEqual(evaluation["execution_block_size"], 32)
@@ -156,7 +156,7 @@ class TaalCapacitySweepTests(unittest.TestCase):
                         # Check raw source-span eviction, not just gap metadata.
                         retained = state.past_key_values.layers[0].positions.tolist()
                         self.assertTrue(set(retained).isdisjoint(range(21)))
-                evaluation = yaml.safe_load((self.root / f"evaluation/configs/taal/capacity_{name}_audit.yaml").read_text())
+                evaluation = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/capacity_{name}_audit.yaml").read_text())
                 evaluation["dataset"]["path"] = str(dataset)
                 audit_config = root / "audit.yaml"
                 audit_config.write_text(yaml.safe_dump(evaluation))

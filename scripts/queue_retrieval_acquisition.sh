@@ -26,6 +26,6 @@ for arm in lr3e5 lr1e4 lr3e4 fullcontext; do
         root_job=$1
     fi
     echo "$arm training=$train_job checkpoint_root=$root_job"
-    eval_receipt=$(sbatch --parsable --dependency="afterok:$train_job" --kill-on-invalid-dep=yes evaluation/sbatch/taal/fs_qwen_retrieval_acquisition_short.sbatch "$arm" "$root_job")
+    eval_receipt=$(sbatch --parsable --dependency="afterok:$train_job" --kill-on-invalid-dep=yes evaluation/legacy/sbatch/taal/fs_qwen_retrieval_acquisition_short.sbatch "$arm" "$root_job")
     echo "$arm validation=$eval_receipt depends_on=$train_job"
 done

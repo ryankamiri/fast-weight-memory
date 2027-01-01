@@ -15,7 +15,8 @@ from torch.utils.data import DataLoader
 
 from data.dataloader import CausalLMCollator
 from data.retrieval import RetrievalDataset
-from scripts.cloud_training import ARTIFACT_VOLUME, source_fingerprint
+from scripts.cloud_layout import ARTIFACT_VOLUME
+from scripts.cloud_training import source_fingerprint
 from scripts.modal_training import ROOT, artifacts, image
 from training.checkpoint_storage import checkpoint_metadata, resume_checkpoint
 from training.checkpoints import ModelCheckpoints

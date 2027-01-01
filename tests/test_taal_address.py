@@ -8,7 +8,7 @@ from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from evaluation.taal.address_diagnostic import (
+from evaluation.legacy.taal.address_diagnostic import (
     AddressCapture, audit_example, collect_prefix, mapping_rows,
     reconstruction, select_heldout,
 )
@@ -133,12 +133,12 @@ class AddressTests(unittest.TestCase):
     def test_short_launcher_and_trace_defaults(self):
         import yaml
         root = Path(__file__).resolve().parents[1]
-        launcher = (root / "evaluation/sbatch/taal/fs_qwen_address_short.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_address_short.sbatch").read_text()
         self.assertIn("#SBATCH --partition=gpu-short", launcher)
         self.assertIn("#SBATCH --gres=gpu:h200:1", launcher)
         self.assertIn("utils.explorer_preflight", launcher)
         for mode in ("reconstruction", "oracle"):
-            settings = yaml.safe_load((root / f"evaluation/configs/taal/address_{mode}.yaml").read_text())
+            settings = yaml.safe_load((root / f"evaluation/legacy/configs/taal/address_{mode}.yaml").read_text())
             self.assertTrue(settings["save_traces"])
             self.assertEqual(settings["mode"], mode)
 

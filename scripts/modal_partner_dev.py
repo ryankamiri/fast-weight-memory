@@ -12,7 +12,7 @@ from tokenizers import Tokenizer
 from architectures.taal.qwen.head_memory import make_memories
 from evaluation.models import load_model
 from evaluation.storage import file_sha256
-from evaluation.taal import retrieval_suite as suite
+from evaluation.legacy.taal import retrieval_suite as suite
 from scripts.cloud_training import source_fingerprint
 from scripts.modal_binding_lora import diagnostic_config, verify_inference_checkpoint
 from scripts.modal_ruler_initialization import verify_backbone

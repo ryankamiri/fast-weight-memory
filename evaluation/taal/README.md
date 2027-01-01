@@ -1,5 +1,9 @@
 # TaaL state attribution audits
 
+The historical [diagnostics](../legacy/taal/), [configurations](../legacy/configs/taal/)
+and [launchers](../legacy/sbatch/taal/) live under `evaluation/legacy/`.
+Training and the shared evaluator still use the trace modules in this directory.
+
 ## Last-layer acquisition timing and writer inputs
 
 `d_read_snapshots.yaml` supplies saved L27 weights to the same final prediction
@@ -129,8 +133,8 @@ preflight before loading the model. Prepare the dataset before submitting jobs,
 not concurrently from several workers.
 
 ```bash
-sbatch evaluation/sbatch/taal/fs_qwen_conflict_carriers_short.sbatch \
-  evaluation/configs/taal/conflict_component_split.yaml \
+sbatch evaluation/legacy/sbatch/taal/fs_qwen_conflict_carriers_short.sbatch \
+  evaluation/legacy/configs/taal/conflict_component_split.yaml \
   CHECKPOINT_DIRECTORY UNIQUE_OUTPUT_DIRECTORY FULL_GIT_COMMIT
 ```
 

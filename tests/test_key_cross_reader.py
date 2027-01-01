@@ -3,7 +3,7 @@ import json
 import time
 from pathlib import Path
 import torch
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 from tests.test_chunk_binding_probe import tiny
 from scripts.modal_independent_reader import run_probe
 

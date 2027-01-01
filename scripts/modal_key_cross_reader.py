@@ -7,7 +7,7 @@ import modal
 import torch
 from evaluation.storage import atomic_json,file_sha256
 from evaluation.models import load_model
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 from scripts.modal_independent_reader import run_probe,checked_data
 from scripts.modal_binding_lora import verify_inference_checkpoint,diagnostic_config
 from scripts.modal_training import image as base_image,ROOT,artifacts,volumes

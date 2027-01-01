@@ -18,10 +18,11 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
-from evaluation.taal import normalization_training_audit, state_audit
-from evaluation.taal.decoder_diagnostic import FixedReplaySource
+from evaluation.taal import state_audit
+from evaluation.legacy.taal import normalization_training_audit
+from evaluation.legacy.taal.decoder_diagnostic import FixedReplaySource
 from evaluation.taal.interventions import audit_conditions
-from evaluation.taal.normalization_ablation import ARMS
+from evaluation.legacy.taal.normalization_ablation import ARMS
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_longmemeval, test_taal_state_audit
 from training.checkpoints import ModelCheckpoints

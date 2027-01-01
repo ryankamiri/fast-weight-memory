@@ -12,14 +12,12 @@ import sys
 import time
 
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256
+from scripts.cloud_layout import SOURCE_DIRECTORIES, excluded_source
 
 
 EPOCH_STEPS = (2048, 4096, 6144)
 EPOCH_PHASES = tuple(f"epoch-{epoch}" for epoch in range(1, len(EPOCH_STEPS) + 1))
-SOURCE_DIRECTORIES = ("architectures", "data", "evaluation", "inference", "scripts", "training", "utils")
 DATASET_VOLUME = "taal-datasets"
-ARTIFACT_VOLUME = "taal-runs"
-CACHE_VOLUME = "taal-model-cache"
 EXECUTION_DICT = "taal-executions"
 WANDB_SECRET = "taal-wandb"
 
@@ -106,15 +104,6 @@ class CloudRun:
                 "teacher_forced_loss_rows": 128, "test_evaluated": False,
             }
         return plan
-
-
-def excluded_source(path, root=None):
-    path = Path(path)
-    if root is not None:
-        path = root / path
-    if path.is_symlink() or "__pycache__" in path.parts:
-        return True
-    return path.is_file() and path.suffix not in (".py", ".yaml", ".yml")
 
 
 def source_fingerprint(root):

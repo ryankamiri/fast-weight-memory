@@ -12,7 +12,7 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.models import load_model
 from evaluation.shared.batched_generation import capture_equal_length_generation
 from evaluation.storage import atomic_json, file_sha256
-from evaluation.taal.batched_controls import capture_controls
+from evaluation.legacy.taal.batched_controls import capture_controls
 from evaluation.taal.trace_export import TaalTraceExporter
 from scripts.modal_staged_pressure import begin, finish
 from scripts.modal_training import image, volumes, artifacts

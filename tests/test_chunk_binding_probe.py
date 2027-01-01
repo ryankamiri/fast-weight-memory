@@ -4,7 +4,7 @@ from jaxtyping import Int
 import torch
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from evaluation.taal.chunk_binding_probe import ChunkBindingProbe, run_pair
+from evaluation.legacy.taal.chunk_binding_probe import ChunkBindingProbe, run_pair
 
 
 class Tokenizer:

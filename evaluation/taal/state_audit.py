@@ -431,7 +431,7 @@ def main():
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("evaluation/configs/taal/delayed_recall_state_audit.yaml"),
+        default=Path("evaluation/legacy/configs/taal/delayed_recall_state_audit.yaml"),
     )
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)

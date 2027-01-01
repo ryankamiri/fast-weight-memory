@@ -22,7 +22,7 @@ from data.legacy.taal_d_heldout import (
 )
 from data.legacy.taal_min_capacity import build_capacity_examples
 from evaluation.taal import state_audit
-from evaluation.taal.heldout import summarize_heldout, verify_inputs
+from evaluation.legacy.taal.heldout import summarize_heldout, verify_inputs
 from evaluation.taal.interventions import audit_conditions
 from tests import test_taal_state_audit
 
@@ -50,7 +50,7 @@ class TaalDHeldoutTests(unittest.TestCase):
                 self.assertEqual(Counter(row["condition"] for row in rows),
                                  {arm: 16 for arm in {row["condition"] for row in rows}})
                 donors = state_audit.swap_sources(rows, "pair_group")
-                config = yaml.safe_load((self.root / f"evaluation/configs/taal/d_heldout_{name}.yaml").read_text())
+                config = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/d_heldout_{name}.yaml").read_text())
                 self.assertEqual(len(state_audit.select_examples(rows, config["dataset"])), count)
                 self.assertTrue(config["save_traces"])
                 self.assertEqual(config["execution_block_size"], 32)
@@ -123,11 +123,11 @@ class TaalDHeldoutTests(unittest.TestCase):
                     data = root / f"{name}.jsonl"
                     data.write_text(dataset_text(examples))
                     data.with_suffix(".metadata.json").write_text(json.dumps(dataset_metadata(examples, name)))
-                    config = yaml.safe_load((self.root / f"evaluation/configs/taal/d_heldout_{name}.yaml").read_text())
+                    config = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/d_heldout_{name}.yaml").read_text())
                     config["dataset"]["path"] = str(data)
                     path = root / "audit.yaml"
                     path.write_text(yaml.safe_dump(config))
-                    with patch("evaluation.taal.heldout.checkpoint_fingerprint", return_value=D_CHECKPOINT_SHA256):
+                    with patch("evaluation.legacy.taal.heldout.checkpoint_fingerprint", return_value=D_CHECKPOINT_SHA256):
                         with redirect_stdout(io.StringIO()):
                             self.assertEqual(len(verify_inputs(name, path, root, self.tokenizer, source)), len(examples))
                         config["dataset"]["end"] -= 2
@@ -140,7 +140,7 @@ class TaalDHeldoutTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "isolated setup"):
                             verify_inputs(name, path, root, self.tokenizer, source)
                     data.write_text(dataset_text(examples))
-                    with patch("evaluation.taal.heldout.checkpoint_fingerprint", return_value="wrong"):
+                    with patch("evaluation.legacy.taal.heldout.checkpoint_fingerprint", return_value="wrong"):
                         with self.assertRaisesRegex(ValueError, "Checkpoint differs"):
                             verify_inputs(name, path, root, self.tokenizer, source)
 
@@ -157,7 +157,7 @@ class TaalDHeldoutTests(unittest.TestCase):
                 data = root / "data.jsonl"
                 data.write_text(dataset_text(examples))
                 data.with_suffix(".metadata.json").write_text(json.dumps(dataset_metadata(examples, name)))
-                config = yaml.safe_load((self.root / f"evaluation/configs/taal/d_heldout_{name}.yaml").read_text())
+                config = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/d_heldout_{name}.yaml").read_text())
                 config["dataset"]["path"] = str(data)
                 path = root / "audit.yaml"
                 path.write_text(yaml.safe_dump(config))
@@ -216,8 +216,8 @@ class TaalDHeldoutTests(unittest.TestCase):
                     json.dumps(trace, allow_nan=False)
 
     def test_launcher_preserves_h200_preflight_and_commit_guard(self):
-        script = (self.root / "evaluation/sbatch/taal/fs_qwen_d_heldout_short.sbatch").read_text()
-        for value in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00", "git rev-parse HEAD", "http_proxy", "HF_HOME", "-m evaluation.taal.heldout"):
+        script = (self.root / "evaluation/legacy/sbatch/taal/fs_qwen_d_heldout_short.sbatch").read_text()
+        for value in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00", "git rev-parse HEAD", "http_proxy", "HF_HOME", "-m evaluation.legacy.taal.heldout"):
             self.assertIn(value, script)
 
     def test_summary_keeps_reference_separate_and_requires_both_pair_directions(self):

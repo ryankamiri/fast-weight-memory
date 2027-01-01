@@ -10,7 +10,7 @@ from huggingface_hub import HfApi
 from huggingface_hub.utils import validate_repo_id
 from transformers import AutoTokenizer
 
-from evaluation.bridge_data import BridgeGeometry, build_bridge_example, single_token_labels
+from evaluation.legacy.bridge_data import BridgeGeometry, build_bridge_example, single_token_labels
 
 
 EVALUATION_TOKENIZER = "Qwen/Qwen3-0.6B-Base"

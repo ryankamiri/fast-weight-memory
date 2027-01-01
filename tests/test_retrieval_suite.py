@@ -5,7 +5,7 @@ import pytest
 from tokenizers import Tokenizer
 
 from architectures.taal.qwen.head_memory import make_memories
-from evaluation.taal import retrieval_suite as suite
+from evaluation.legacy.taal import retrieval_suite as suite
 from tests.test_qwen_heads import fixture
 
 

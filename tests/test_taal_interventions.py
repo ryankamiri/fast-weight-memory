@@ -173,7 +173,7 @@ class TaalInterventionTests(unittest.TestCase):
 
     def test_configs_enable_all_traces_and_have_distinct_experiment_policies(self):
         root = Path(__file__).resolve().parents[1]
-        configs = root / "evaluation/configs/taal"
+        configs = root / "evaluation/legacy/configs/taal"
         for name, suite, persistent, updates in (
             ("persistent_writes_off", "standard", False, True),
             ("component_split", "weights_vs_rest", True, True),
@@ -186,7 +186,7 @@ class TaalInterventionTests(unittest.TestCase):
             self.assertEqual(settings["persistent_writes_enabled"], persistent)
             self.assertEqual(settings["query_updates_enabled"], updates)
             self.assertEqual(settings["dataset"]["end"], 16)
-        launcher = (root / "evaluation/sbatch/taal/fs_qwen_conflict_carriers_short.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_conflict_carriers_short.sbatch").read_text()
         for text in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00",
                      "utils.explorer_preflight", "EXPECTED_COMMIT"):
             self.assertIn(text, launcher)

@@ -10,10 +10,10 @@ from safetensors.torch import load_file
 from transformers import AutoTokenizer
 from evaluation.models import load_model
 from evaluation.storage import atomic_json,file_sha256
-from evaluation.taal.explicit_selector import configure, logits
-from evaluation.taal.fixed_readout import bank_digest
-from evaluation.taal.selection_acquisition import initialize_arm, update, NativeFeatures, logits_for
-from evaluation.taal.independent_reader import prediction_metrics
+from evaluation.legacy.taal.explicit_selector import configure, logits
+from evaluation.legacy.taal.fixed_readout import bank_digest
+from evaluation.legacy.taal.selection_acquisition import initialize_arm, update, NativeFeatures, logits_for
+from evaluation.legacy.taal.independent_reader import prediction_metrics
 from scripts.modal_fixed_readout import validate
 from scripts.modal_independent_reader import checked_data
 from scripts.modal_binding_lora import verify_inference_checkpoint, diagnostic_config
@@ -113,7 +113,7 @@ def replay(request,parent,digest):
     persist_summary(out,summary,start)
     return summary
 
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 
 
 def recipe(arm):

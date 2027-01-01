@@ -16,7 +16,7 @@ import torch
 
 from evaluation.shared.retrieval_diagnostics import answer_loss, compare_logits
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256
-from evaluation.taal.execution_parity import (
+from evaluation.legacy.taal.execution_parity import (
     PRECISIONS, compare_execution, execute_path, tensor_difference,
 )
 from scripts.retrieval_exposure_audit import Allocation, checked_rows, generation_audit, load_checkpoint
@@ -166,7 +166,7 @@ def run_diagnostic(model, tokenizer, provenance, rows, output, allocation):
         "reads_off_precisions": ["bf16_auto", "fp32_math"], "save_traces": True,
         "optimizer_updates": False, "full_sequence_includes_eos": True,
         "source_files": {
-            "execution_parity": file_sha256(Path("evaluation/taal/execution_parity.py")),
+            "execution_parity": file_sha256(Path("evaluation/legacy/taal/execution_parity.py")),
             "runner": file_sha256(Path(__file__)),
         },
     })

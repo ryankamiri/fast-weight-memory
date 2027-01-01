@@ -6,7 +6,7 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from evaluation.bridge_data import single_token_labels
+from evaluation.legacy.bridge_data import single_token_labels
 
 
 MODEL_ID = "Qwen/Qwen3-0.6B-Base"

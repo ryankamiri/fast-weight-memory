@@ -11,7 +11,7 @@ import yaml
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
-from evaluation.taal.acquisition_diagnostic import (
+from evaluation.legacy.taal.acquisition_diagnostic import (
     STAGES, acquisition_rows, collect_acquisition, opposing_donors,
 )
 from evaluation.taal.trace_export import TaalTraceExporter
@@ -161,8 +161,8 @@ class AcquisitionCapacityTests(unittest.TestCase):
     def test_short_launchers_and_eval_trace_contract(self):
         launchers = (
             "training/sbatch/taal/fs_qwen_capacity_short.sbatch",
-            "evaluation/sbatch/taal/fs_qwen_acquisition_short.sbatch",
-            "evaluation/sbatch/taal/fs_qwen_capacity_audit_short.sbatch",
+            "evaluation/legacy/sbatch/taal/fs_qwen_acquisition_short.sbatch",
+            "evaluation/legacy/sbatch/taal/fs_qwen_capacity_audit_short.sbatch",
         )
         for name in launchers:
             script = (self.root / name).read_text()
@@ -173,7 +173,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
             self.assertIn("git rev-parse HEAD", script)
             self.assertIn("http_proxy", script)
         for name in ("acquisition_diagnostic", "min_capacity_audit"):
-            config = yaml.safe_load((self.root / f"evaluation/configs/taal/{name}.yaml").read_text())
+            config = yaml.safe_load((self.root / f"evaluation/legacy/configs/taal/{name}.yaml").read_text())
             self.assertTrue(config["save_traces"])
 
 

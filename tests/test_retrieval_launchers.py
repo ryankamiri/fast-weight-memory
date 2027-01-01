@@ -56,7 +56,7 @@ class RetrievalLaunchTests(unittest.TestCase):
     def test_shell_syntax_resources_dependencies_and_no_smoke(self):
         paths = [Path('scripts/queue_retrieval_acquisition.sh'), Path('scripts/explorer_retrieval_env.sh'),
                  Path('training/sbatch/taal/fs_qwen_retrieval_acquisition_short.sbatch'),
-                 Path('evaluation/sbatch/taal/fs_qwen_retrieval_acquisition_short.sbatch')]
+                 Path('evaluation/legacy/sbatch/taal/fs_qwen_retrieval_acquisition_short.sbatch')]
         for path in paths:
             subprocess.run(['bash','-n',str(path)],check=True)
         for path in paths[2:]:

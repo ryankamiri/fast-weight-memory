@@ -1,7 +1,7 @@
 from scripts.modal_pair_coverage import panel,recipe,measure
 from scripts.modal_training import ROOT
-from evaluation.taal.explicit_selector import configure,logits
-from evaluation.taal.key_cross_reader import validate_crossed
+from evaluation.legacy.taal.explicit_selector import configure,logits
+from evaluation.legacy.taal.key_cross_reader import validate_crossed
 from tests.test_fixed_readout import fixture
 from scripts.modal_explicit_selector import evaluate
 import json

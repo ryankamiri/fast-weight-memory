@@ -3,7 +3,7 @@ import json
 from jaxtyping import Float
 import torch
 
-from evaluation.bridge_data import BridgeGeometry, build_bridge_example
+from evaluation.legacy.bridge_data import BridgeGeometry, build_bridge_example
 from evaluation.scoring import grouped_score_summary, score_logits
 from evaluation.storage import read_results
 

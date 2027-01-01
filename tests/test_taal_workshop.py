@@ -203,7 +203,7 @@ class WorkshopTests(unittest.TestCase):
             dataset = root / "data.jsonl"
             dataset.write_text(jsonl(examples))
             dataset.with_suffix(".metadata.json").write_text(json.dumps({"tokenizer": MODEL_ID, "tokenizer_revision": MODEL_REVISION}))
-            settings = yaml.safe_load((PROJECT / "evaluation/configs/taal/workshop.yaml").read_text())
+            settings = yaml.safe_load((PROJECT / "evaluation/legacy/configs/taal/workshop.yaml").read_text())
             settings["dataset"] = {"path": str(dataset)}
             config_path = root / "audit.yaml"
             config_path.write_text(yaml.safe_dump(settings))
@@ -250,7 +250,7 @@ class WorkshopTests(unittest.TestCase):
                 json.dumps(trace, allow_nan=False)
 
     def test_slurm_accepts_both_gpu_families_and_bundles_dependencies(self):
-        for kind in ("training", "evaluation"):
+        for kind in ("training", "evaluation/legacy"):
             path = PROJECT / kind / "sbatch/taal/fs_qwen_workshop_short.sbatch"
             text = path.read_text()
             subprocess.run(["bash", "-n", str(path)], check=True)

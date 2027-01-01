@@ -65,9 +65,9 @@ class TaalQueryLayerReadTests(unittest.TestCase):
                 audit_conditions("query_layer_reads", num_layers=count, read_layers_off=[0])
 
     def test_configs_change_only_the_named_query_read_mask(self):
-        base = yaml.safe_load((ROOT / "evaluation/configs/taal/capacity_d_distance_diversity_audit.yaml").read_text())
+        base = yaml.safe_load((ROOT / "evaluation/legacy/configs/taal/capacity_d_distance_diversity_audit.yaml").read_text())
         for name, disabled in (("l27", [27]), ("early", list(range(12)))):
-            actual = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{name}_query_reads_off.yaml").read_text())
+            actual = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{name}_query_reads_off.yaml").read_text())
             expected = dict(base, audit_suite="query_layer_reads", query_read_layers_off=disabled,
                             persistent_writes_enabled=True, query_updates_enabled=True)
             self.assertEqual(actual, expected)
@@ -164,7 +164,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
         self.assertEqual([layer.taal.neural_memory._process_chunk for layer in model.model.layers], original_methods)
 
     def test_bundle_guard_requires_d_and_propagates_either_audit_failure(self):
-        launcher = (ROOT / "evaluation/sbatch/taal/fs_qwen_d_query_layers_short.sbatch").read_text()
+        launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_d_query_layers_short.sbatch").read_text()
         for text in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00",
                      "HF_HOME", "TRANSFORMERS_CACHE", "HF_DATASETS_CACHE", "http_proxy", "https_proxy",
                      "git rev-parse HEAD", "utils.explorer_preflight", "for ablation in l27 early"):
@@ -220,7 +220,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
                 dataset.with_suffix(".metadata.json").write_text(json.dumps({
                     "tokenizer": "CPU fixture", "tokenizer_revision": "a" * 40,
                 }))
-                settings = yaml.safe_load((ROOT / f"evaluation/configs/taal/d_{ablation}_query_reads_off.yaml").read_text())
+                settings = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{ablation}_query_reads_off.yaml").read_text())
                 settings["dataset"]["path"] = str(dataset)
                 settings["execution_block_size"] = 3
                 config = root / "audit.yaml"

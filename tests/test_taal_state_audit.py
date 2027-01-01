@@ -46,20 +46,20 @@ class TaalStateAuditTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         launcher = (
             root
-            / "evaluation/sbatch/taal/fs_qwen_delayed_recall_state_audit.sbatch"
+            / "evaluation/legacy/sbatch/taal/fs_qwen_delayed_recall_state_audit.sbatch"
         ).read_text()
 
         self.assertIn("#SBATCH --gres=gpu:a100:1", launcher)
         self.assertIn("-m evaluation.taal.state_audit", launcher)
         self.assertIn(
-            "--config evaluation/configs/taal/delayed_recall_state_audit.yaml",
+            "--config evaluation/legacy/configs/taal/delayed_recall_state_audit.yaml",
             launcher,
         )
         self.assertIn('--checkpoint "$1"', launcher)
         self.assertIn("output/taal/pilot-1b-${SLURM_JOB_ID}", launcher)
 
     def test_trace_audit_preserves_selection_and_all_controls(self):
-        folder = Path(__file__).resolve().parents[1] / "evaluation/configs/taal"
+        folder = Path(__file__).resolve().parents[1] / "evaluation/legacy/configs/taal"
         original = yaml.safe_load((folder / "delayed_recall_state_audit.yaml").read_text())
         scores = yaml.safe_load((folder / "delayed_recall_state_audit_scores.yaml").read_text())
         self.assertTrue(original["save_traces"])

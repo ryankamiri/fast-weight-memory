@@ -8,9 +8,9 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
-from evaluation.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, load_replay_source, replay_fixed_tokens
-from evaluation.taal.longmemeval_decoder_replay import compare_reference, run_replay_arm
-from evaluation.taal.numerical_diagnostic import BlockMonitor, NumericalFailure
+from evaluation.legacy.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, load_replay_source, replay_fixed_tokens
+from evaluation.legacy.taal.longmemeval_decoder_replay import compare_reference, run_replay_arm
+from evaluation.legacy.taal.numerical_diagnostic import BlockMonitor, NumericalFailure
 from evaluation.taal.trace_contract import TraceEpisode
 from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder, make_trace_tokens
 from tests.test_taal_longmemeval import Tokenizer

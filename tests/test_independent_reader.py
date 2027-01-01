@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from jaxtyping import Float, Int
 import torch
-from evaluation.taal.independent_reader import validate_design,state_gram,fit_reader,prediction_metrics,capture_features
+from evaluation.legacy.taal.independent_reader import validate_design,state_gram,fit_reader,prediction_metrics,capture_features
 from tests.test_chunk_binding_probe import tiny
 
 DATA=Path('experiment_results/taal/79_independent_reader_2026-12-11/dataset/contexts.json')

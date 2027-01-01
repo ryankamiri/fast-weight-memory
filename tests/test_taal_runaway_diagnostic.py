@@ -9,9 +9,9 @@ import torch
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.state import NeuralMemoryState
-from evaluation.taal.numerical_diagnostic import BlockMonitor, NumericalFailure, check_write
+from evaluation.legacy.taal.numerical_diagnostic import BlockMonitor, NumericalFailure, check_write
 from evaluation.taal.longmemeval import create_trace_exporter, generate_taal_example
-from evaluation.taal.runaway_diagnostic import RunawayRecorder, candidate_reasons, norm64
+from evaluation.legacy.taal.runaway_diagnostic import RunawayRecorder, candidate_reasons, norm64
 from tests.test_taal_longmemeval import Tokenizer
 
 

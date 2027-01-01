@@ -5,7 +5,7 @@ from pathlib import Path
 
 import modal
 
-from scripts.cloud_training import (
+from scripts.cloud_layout import (
     ARTIFACT_VOLUME,
     CACHE_VOLUME,
     SOURCE_DIRECTORIES,

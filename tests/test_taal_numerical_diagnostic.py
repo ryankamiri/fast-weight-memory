@@ -11,7 +11,7 @@ from architectures.taal.layer import TaalLayer
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
-from evaluation.taal.numerical_diagnostic import (
+from evaluation.legacy.taal.numerical_diagnostic import (
     BlockMonitor, MemoryBlock, NumericalFailure, all_finite,
     check_write, independent_gradient, replay_block,
 )

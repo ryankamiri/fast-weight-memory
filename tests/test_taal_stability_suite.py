@@ -14,20 +14,20 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import NeuralMemory
-from evaluation.taal.decoder_diagnostic import FixedReplaySource
-from evaluation.taal.normalization_ablation import run_fixed, run_generation
-from evaluation.taal.stability_cache import compare_cache
-from evaluation.taal.stability_dynamics import length_examples
-from evaluation.taal.stability_precision import write_comparison
-from evaluation.taal.stability_interventions import scaled_gradient, intervene
-from evaluation.taal.stability_suite import TRAINING_ARMS, arm_config_path
+from evaluation.legacy.taal.decoder_diagnostic import FixedReplaySource
+from evaluation.legacy.taal.normalization_ablation import run_fixed, run_generation
+from evaluation.legacy.taal.stability_cache import compare_cache
+from evaluation.legacy.taal.stability_dynamics import length_examples
+from evaluation.legacy.taal.stability_precision import write_comparison
+from evaluation.legacy.taal.stability_interventions import scaled_gradient, intervene
+from evaluation.legacy.taal.stability_suite import TRAINING_ARMS, arm_config_path
 from evaluation.taal.trace_export import (
     TaalTraceRecorder,
     TaalTraceExporter,
     make_trace_tokens,
 )
 from evaluation.taal.trace_contract import TraceEpisode
-from evaluation.taal.stability_observation import ReadRoundingRecorder
+from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
 from tests.test_taal_longmemeval import Tokenizer
 from training.config import load_config
 from training.engine import build_scheduler

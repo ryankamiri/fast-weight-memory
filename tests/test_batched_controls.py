@@ -5,7 +5,7 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.shared.batched_generation import capture_equal_length_generation
-from evaluation.taal.batched_controls import capture_controls, fork_memory_control
+from evaluation.legacy.taal.batched_controls import capture_controls, fork_memory_control
 from test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
 
 

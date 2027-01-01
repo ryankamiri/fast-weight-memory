@@ -4,7 +4,7 @@ from jaxtyping import Float, Int
 import torch
 import torch.nn.functional as F
 from tests.test_chunk_binding_probe import tiny
-from evaluation.taal.fixed_readout import FixedReads,configure_reader,cpu_snapshot,pack_states,query_logits,bank_digest
+from evaluation.legacy.taal.fixed_readout import FixedReads,configure_reader,cpu_snapshot,pack_states,query_logits,bank_digest
 
 
 def fixture():

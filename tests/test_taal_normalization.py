@@ -16,9 +16,9 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 from evaluation.models import load_model
-from evaluation.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, replay_fixed_tokens
-from evaluation.taal.normalization_ablation import ARMS, ablation_config, run_fixed, run_generation
-from evaluation.taal.numerical_diagnostic import independent_gradient, NumericalFailure
+from evaluation.legacy.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, replay_fixed_tokens
+from evaluation.legacy.taal.normalization_ablation import ARMS, ablation_config, run_fixed, run_generation
+from evaluation.legacy.taal.numerical_diagnostic import independent_gradient, NumericalFailure
 from tests.test_neural_memory import always_vmap_chunk_gradient
 from tests.test_taal_longmemeval import Tokenizer
 
@@ -220,7 +220,7 @@ class NormalizationTests(unittest.TestCase):
                     self.assertEqual(len(episode["reads"]), 4 * len(episode["tokens"]))
                     self.assertEqual(len(episode["writes"]), 4 * len(episode["tokens"]) + 8)
                 self.assertTrue(all(not m._forward_hooks and not m._forward_pre_hooks for m in model.modules()))
-            with patch("evaluation.taal.normalization_ablation.replay_fixed_tokens",
+            with patch("evaluation.legacy.taal.normalization_ablation.replay_fixed_tokens",
                        side_effect=NumericalFailure({"stage": "test", "layer": 2, "start": 0})):
                 result = run_fixed(model, Tokenizer(), source, manifest, root / "failed")
             self.assertEqual(result["status"], "nonfinite_detected")

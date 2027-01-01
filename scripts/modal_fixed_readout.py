@@ -9,8 +9,8 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 from evaluation.models import load_model
 from evaluation.storage import atomic_json,file_sha256
-from evaluation.taal.fixed_readout import configure_reader,cpu_snapshot,pack_states,query_logits,bank_digest
-from evaluation.taal.independent_reader import prediction_metrics
+from evaluation.legacy.taal.fixed_readout import configure_reader,cpu_snapshot,pack_states,query_logits,bank_digest
+from evaluation.legacy.taal.independent_reader import prediction_metrics
 from scripts.modal_independent_reader import checked_data
 from scripts.modal_binding_lora import verify_inference_checkpoint,diagnostic_config,verify_parent_tensors
 from scripts.modal_matched_memory import claim,persist_summary

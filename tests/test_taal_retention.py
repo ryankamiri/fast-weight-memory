@@ -6,10 +6,10 @@ from jaxtyping import Float
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from evaluation.taal.retention_readers import fit_reader, predict
-from evaluation.taal.retention_replay import FixedInputReplay, collect
+from evaluation.legacy.taal.retention_readers import fit_reader, predict
+from evaluation.legacy.taal.retention_replay import FixedInputReplay, collect
 from evaluation.taal.prefix_store import PrefixStore
-from evaluation.taal.state_readout_probe import StateProjector
+from evaluation.legacy.taal.state_readout_probe import StateProjector
 from evaluation.taal.trace_export import TaalTraceExporter
 from evaluation.taal.state_audit import clone_memory_states
 from tests import test_taal_state_audit as audit_tests

@@ -2,8 +2,8 @@ import copy,json,time
 from jaxtyping import Float
 import torch
 from tests.test_fixed_readout import fixture
-from evaluation.taal.fixed_readout import query_logits,bank_digest
-from evaluation.taal.explicit_selector import logits,configure,SelectorConvs
+from evaluation.legacy.taal.fixed_readout import query_logits,bank_digest
+from evaluation.legacy.taal.explicit_selector import logits,configure,SelectorConvs
 from scripts.modal_explicit_selector import train_loop,evaluate,recipe
 
 

@@ -116,18 +116,18 @@ class DatasetTests(unittest.TestCase):
     @unittest.skipUnless(
         importlib.util.find_spec("modal"), "requires the cloud package for offline imports"
     )
-    def test_runtime_imports_without_dataset_packages(self):
+    def test_runtime_imports_without_data_or_evaluation(self):
         # A fresh interpreter prevents module cache hits hiding a transitive dependency.
         program = """
             import importlib
             import sys
 
-            class RejectData:
+            class RejectOfflinePackages:
                 def find_spec(self, fullname, path, target=None):
-                    if fullname.split('.')[0] == 'data':
+                    if fullname.split('.')[0] in {'data', 'evaluation'} or fullname == 'scripts.cloud_training':
                         raise AssertionError(fullname)
 
-            sys.meta_path.insert(0, RejectData())
+            sys.meta_path.insert(0, RejectOfflinePackages())
             for runner in ('review1217', 'conam256', 'words211', 'confirm233', 'original228',
                            'length222', 'address255', 'baselines257', 'conflict262', 'stop261',
                            'matched254', 'write253'):
