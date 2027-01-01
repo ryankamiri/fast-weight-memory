@@ -13,7 +13,7 @@ import torch
 from torch.nn import functional as F
 from transformers import Qwen3ForCausalLM
 
-from architectures.shared.qwen.causal_lm import causal_lm_loss
+from architectures.taal.qwen.retrieval_loss import retrieval_loss
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.titans.neural_memory import NeuralMemory
 from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
@@ -44,7 +44,7 @@ class ParallelTests(unittest.TestCase):
         labels = torch.tensor([[-100, -100, 4, 5, 12, 3], [-100, 8, 12, -100, 6, 12]])
         targets = labels[:, 1:].reshape(-1)
         for weight in (1.0, 0.1, 0.0):
-            actual = causal_lm_loss(head, values, labels, 12, weight)
+            actual = retrieval_loss(head, values, labels, 12, weight)
             token_loss = F.cross_entropy(head(values), targets, reduction="none", ignore_index=-100)
             expected = (token_loss * torch.where(targets == 12, weight, 1)).sum() / (targets != -100).sum()
             torch.testing.assert_close(actual, expected)

@@ -1,5 +1,6 @@
 from architectures.taal.qwen.lora import LoRALinear
 from dataclasses import dataclass
+from functools import partial
 import math
 
 import torch
@@ -19,6 +20,7 @@ from inference.generation import GenerationOutput
 
 from .configuration import TaalQwen3Config
 from .model import TaalQwen3Model
+from .retrieval_loss import retrieval_loss
 from .state import TaalModelState
 
 
@@ -253,8 +255,8 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
             output.last_hidden_state,
             labels,
             logits_to_keep,
-            eos_loss_weight,
-            loss_reduction,
+            partial(retrieval_loss, eos_token_id=self.config.eos_token_id,
+                    eos_weight=eos_loss_weight, loss_reduction=loss_reduction),
         )
         answer_eos_loss = None
         prompt_loss = None
@@ -268,7 +270,8 @@ class TaalQwen3ForCausalLM(StatefulQwen3ForCausalLM):
                     raise ValueError("Prompt NTP requires an input-aligned padding mask")
                 prompt_labels = prompt_labels.masked_fill(~attention_mask, -100)
             prompt_loss, _ = self._causal_head(
-                output.last_hidden_state, prompt_labels, 0, 1.0, "example_mean",
+                output.last_hidden_state, prompt_labels, 0,
+                partial(retrieval_loss, loss_reduction="example_mean"),
             )
             answer_eos_loss = loss
             loss = answer_eos_loss + prompt_loss_weight * prompt_loss

@@ -24,7 +24,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from architectures.shared.qwen.causal_lm import LigerFusedLinearCrossEntropyLoss
-import architectures.shared.qwen.causal_lm as causal_module
+import architectures.taal.qwen.retrieval_loss as loss_module
 from data.dataloader import create_dataloader
 from evaluation.storage import append_result, atomic_json, file_sha256
 from evaluation.taal.prefix_store import checkpoint_fingerprint
@@ -392,7 +392,7 @@ def run_model_loss_comparison(model, config, loader, checkpoint, output, repetit
     training_state = TrainingState(optimizer, scheduler, loader)
     checkpoints = ModelCheckpoints(config, "loss-diagnostic-only", training_state)
     progress = Progress()
-    production_loss = causal_module.causal_lm_loss
+    production_loss = loss_module.weighted_token_loss
     summary = {
         "scope": "full learned Qwen/TaaL replay from identical weights, Adam moments, scheduler, RNG and next dataset row",
         "checkpoint": str(checkpoint), "checkpoint_sha256": source_hash,
@@ -427,7 +427,7 @@ def run_model_loss_comparison(model, config, loader, checkpoint, output, repetit
                     loader.generator.set_state(loader_rng)
                     if any(not torch.equal(batch[name], torch.tensor([row[name]])) for name in ("input_ids", "labels")):
                         raise ValueError("Diagnostic row differs from the actual resumed batch")
-                    causal_module.causal_lm_loss = loss_function
+                    loss_module.weighted_token_loss = loss_function
                     measured = measure_qwen_update(model, row, weighted_config, snapshot, optimizer, scheduler)
                     if reference is None:
                         reference = measured["tensors"]
@@ -463,7 +463,7 @@ def run_model_loss_comparison(model, config, loader, checkpoint, output, repetit
             del reference
         summary.update(complete=True, all_parity_passed=all(row["passed"] for row in summary["comparisons"]))
     finally:
-        causal_module.causal_lm_loss = production_loss
+        loss_module.weighted_token_loss = production_loss
         restore_trainable(model, snapshot)
         training_state.restore(checkpoint, config, model, progress, checkpoints)
         if trainable_fingerprint(model) != fingerprint or checkpoint_fingerprint(checkpoint) != source_hash:

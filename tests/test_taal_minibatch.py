@@ -4,7 +4,7 @@ import unittest
 import torch
 from torch import nn
 
-from architectures.shared.qwen.causal_lm import causal_lm_loss
+from architectures.taal.qwen.retrieval_loss import retrieval_loss
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
@@ -134,19 +134,19 @@ class TaalMinibatchTests(unittest.TestCase):
                     [-100, 2, 3, 4, 10, -100, -100],
                     [-100, -100, 6, 10, -100, -100, -100],
                 ])
-                actual = causal_lm_loss(head, hidden.reshape(-1, 5), labels, 10, eos_weight, "example_mean")
+                actual = retrieval_loss(head, hidden.reshape(-1, 5), labels, 10, eos_weight, "example_mean")
                 expected = torch.stack([
-                    causal_lm_loss(reference_head, independent_hidden[lane], labels[lane:lane + 1], 10, eos_weight)
+                    retrieval_loss(reference_head, independent_hidden[lane], labels[lane:lane + 1], 10, eos_weight)
                     for lane in range(3)
                 ]).mean()
                 torch.testing.assert_close(actual, expected, rtol=0, atol=0)
                 actual.backward(); expected.backward()
                 torch.testing.assert_close(hidden.grad, independent_hidden.grad)
                 torch.testing.assert_close(head.weight.grad, reference_head.weight.grad)
-                token_mean = causal_lm_loss(head, hidden.detach().reshape(-1, 5), labels, 10, eos_weight)
+                token_mean = retrieval_loss(head, hidden.detach().reshape(-1, 5), labels, 10, eos_weight)
                 self.assertGreater(abs(float(token_mean.detach() - actual.detach())), 1e-3)
         with self.assertRaisesRegex(ValueError, "supervised next tokens"):
-            causal_lm_loss(head, torch.zeros(2, 5), torch.full((1, 3), -100), loss_reduction="example_mean")
+            retrieval_loss(head, torch.zeros(2, 5), torch.full((1, 3), -100), loss_reduction="example_mean")
 
     def test_padded_b2_b4_real_tokens_and_outer_gradients_match_independent_b1(self):
         for B in (2, 4):

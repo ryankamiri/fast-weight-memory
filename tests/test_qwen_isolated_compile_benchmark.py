@@ -8,7 +8,7 @@ from unittest.mock import patch
 import torch
 from torch.utils.data import DataLoader
 
-import architectures.shared.qwen.causal_lm as causal_module
+import architectures.taal.qwen.retrieval_loss as loss_module
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import CausalLMCollator
 from data.retrieval import RetrievalDataset
@@ -54,7 +54,7 @@ class IsolatedCompileTests(unittest.TestCase):
             source = Path(directory) / "source/diagnostic-source-step-1"
             before = snapshot_trainable(model)
             outputs = []
-            with patch.object(causal_module, "causal_lm_loss", side_effect=AssertionError("Production loss must not run")) as production:
+            with patch.object(loss_module, "weighted_token_loss", side_effect=AssertionError("Production loss must not run")) as production:
                 for backend, selected in (("eager", (0,)), ("aot_eager", (3, 4, 5))):
                     output = Path(directory) / backend
                     summary = run_isolated_comparison(model, config, loader, source, output,
@@ -67,7 +67,7 @@ class IsolatedCompileTests(unittest.TestCase):
                         self.assertEqual(comparison["eager"]["initial_state"], comparison["compiled"]["initial_state"])
                         self.assertIn("whole_trainable_update", comparison)
                     outputs.append(output)
-                    self.assertIs(causal_module.causal_lm_loss, production)
+                    self.assertIs(loss_module.weighted_token_loss, production)
                     self.assertEqual(loader.dataset.cursor, 1)
                     for name, value in snapshot_trainable(model).items():
                         torch.testing.assert_close(value, before[name], atol=0, rtol=0)

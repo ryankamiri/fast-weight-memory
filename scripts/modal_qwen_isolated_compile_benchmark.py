@@ -13,7 +13,7 @@ from pathlib import Path
 import modal
 import torch
 
-import architectures.shared.qwen.causal_lm as causal_module
+import architectures.taal.qwen.retrieval_loss as loss_module
 from data.dataloader import create_dataloader
 from evaluation.storage import atomic_json, file_sha256
 from evaluation.taal.prefix_store import checkpoint_fingerprint
@@ -114,7 +114,7 @@ def run_isolated_comparison(model, config, loader, checkpoint, output, updates=6
     initial_fingerprint = trainable_fingerprint(model)
     initial_path = output / "initial-replay-state"
     save_replay_state(model, state, config, progress, checkpoints, initial_path, checkpoint)
-    production_loss = causal_module.causal_lm_loss
+    production_loss = loss_module.weighted_token_loss
     summary = {"scope": "eager canonical trajectory; compiled selected steps reset to identical eager model/Adam/scheduler/RNG/data state",
                "loss_implementation": "literal historical legacy_subtractive_loss for every branch",
                "checkpoint": str(checkpoint), "checkpoint_sha256": source_hash,
@@ -126,7 +126,7 @@ def run_isolated_comparison(model, config, loader, checkpoint, output, updates=6
     atomic_json(output / "summary.json", summary)
     model.train()
     try:
-        causal_module.causal_lm_loss = legacy_subtractive_loss
+        loss_module.weighted_token_loss = legacy_subtractive_loss
         for offset in range(updates):
             selected = offset in selected_offsets
             before_path, after_path = output / f"offset-{offset}-before", output / f"offset-{offset}-eager-after"
@@ -174,7 +174,7 @@ def run_isolated_comparison(model, config, loader, checkpoint, output, updates=6
         atomic_json(output / "summary.json", summary)
         return summary
     finally:
-        causal_module.causal_lm_loss = production_loss
+        loss_module.weighted_token_loss = production_loss
         restore_replay_state(model, state, config, progress, checkpoints, initial_path)
         if (trainable_fingerprint(model) != initial_fingerprint or checkpoint_fingerprint(checkpoint) != source_hash
                 or file_sha256(checkpoint / "trainer_state.pt") != resume_hash
