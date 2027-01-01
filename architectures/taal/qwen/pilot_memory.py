@@ -1,0 +1,104 @@
+"""Matched Qwen memory pilots. The local path never uses the low-rank weights."""
+import torch
+from torch import nn
+from torch.nn import functional as F
+from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
+from architectures.taal.qwen.head_memory import HeadMemory
+
+ARMS = dict(A="shared", B="all-depth", C="late", D="virtual-kv",
+            E="memory-lora", F="dot", G="virtual-lora", H="deep-virtual-lora-dot",
+            I="virtual-lora-dot")
+
+def recipe(arm):
+    return dict(arm=arm, name=ARMS[arm], layers=list(range(28)) if arm in 'BH' else
+                [25,26,27] if arm=='C' else [12,18,24], kv=arm in 'DGHI',
+                rank=8 if arm in 'EGHI' else 0, dot=arm in 'FHI', seed=42)
+
+def build(model,cfg):
+    model.requires_grad_(False).eval()
+    modules=nn.ModuleDict()
+    c=model.config
+    with torch.random.fork_rng(devices=[]):
+        for i in cfg['layers']:
+            torch.manual_seed(cfg['seed']+i)
+            m=HeadMemory(c,'shared')
+            m.dot=cfg['dot']
+            m.kv=cfg['kv']
+            m.direct_rms = cfg.get("direct_rms", False)
+            m.additive=not m.kv or cfg.get("dual",False)
+            m.delta=nn.ModuleList()
+            rank=cfg['rank']
+            if rank:
+                torch.manual_seed(10000+cfg['seed']+i)
+                for h in [c.num_attention_heads,c.num_key_value_heads,c.num_key_value_heads]:
+                    down=nn.Linear(c.hidden_size,rank,bias=False)
+                    up=nn.Linear(rank,h*c.head_dim,bias=False)
+                    nn.init.zeros_(up.weight)
+                    m.delta.append(nn.Sequential(down,up))
+            modules[str(i)]=m
+    return modules.to(next(model.parameters()).device)
+
+def logits(model,mem,ids,freeze_at=None,window=128,trace=None,swap_cache=False,exchange_at=None,last_indices=None):
+    boundary=freeze_at if exchange_at is None else exchange_at
+    x=model.model.embed_tokens(ids)
+    n,t=ids.shape
+    pos=torch.arange(t,device=ids.device)
+    dist=pos[:,None]-pos[None,:]
+    mask=(dist>=0)&(dist<window)
+    rope=model.model.rotary_emb(x,pos[None])
+    for i,layer in enumerate(model.model.layers):
+        u=layer.input_layernorm(x)
+        att=layer.self_attn
+        shape=(n,t,-1,att.head_dim)
+        raw=[p(u) for p in (att.q_proj,att.k_proj,att.v_proj)]
+        q,k,v=[a.view(shape) for a in raw]
+        q,k=att.q_norm(q),att.k_norm(k)
+        qr,kr=apply_rotary_pos_emb(q.transpose(1,2),k.transpose(1,2),*rope)
+        vr=v.transpose(1,2)
+        copies=q.size(2)//k.size(2)
+        m=mem[str(i)] if str(i) in mem else None
+        active_mask=mask
+        if m is not None:
+            mq,mk,mv=q,k,v
+            if len(m.delta):
+                mq,mk,mv=[(a+2*p(u)).view(shape) for a,p in zip(raw,m.delta,strict=True)]
+                mq,mk=att.q_norm(mq),att.k_norm(mk)
+            r=m(u,mq,mk,mv,freeze_at)
+            if trace is not None:
+                trace[i]=r[:,-1].detach().cpu()
+            if m.kv:
+                # Map the 2048 concatenated read dimensions to hidden width 1024.
+                h=att.o_proj((F.rms_norm(r,(att.head_dim,))*m.gate.tanh()).flatten(2))
+                km=att.k_norm(att.k_proj(h).view(shape))
+                _,km=apply_rotary_pos_emb(q.transpose(1,2),km.transpose(1,2),*rope)
+                vm=att.v_proj(h).view(shape).transpose(1,2)
+                kr,vr=torch.cat([kr,km],2),torch.cat([vr,vm],2)
+                active_mask=mask.repeat(1,2)
+        if swap_cache:
+            assert boundary and n == 2
+            prefix = F.scaled_dot_product_attention(
+                qr[:, :, :boundary], kr.repeat_interleave(copies, 1),
+                vr.repeat_interleave(copies, 1), attn_mask=active_mask[:boundary],
+                scale=att.scaling).transpose(1, 2)
+            def exchange(z):
+                return torch.cat([z[:, :, :boundary].flip(0), z[:, :, boundary:]], 2)
+            kr, vr = (torch.cat([exchange(piece) for piece in z.split(t, 2)], 2)
+                      for z in (kr, vr))
+        y=F.scaled_dot_product_attention(qr,kr.repeat_interleave(copies,1),
+             vr.repeat_interleave(copies,1),attn_mask=active_mask,scale=att.scaling).transpose(1,2)
+        if swap_cache:
+            y = torch.cat([prefix, y[:, boundary:]], 1)
+        if m is not None and m.additive:
+            read = F.rms_norm(r, (att.head_dim,)) if getattr(m, "direct_rms", False) else r
+            direct = read * m.gate.tanh()
+            if hasattr(m,"direct_cap"):
+                size=att.o_proj(direct.flatten(2)).norm(dim=-1)
+                scale=(m.direct_cap*x.norm(dim=-1)/size.clamp_min(1e-12)).clamp_max(1.)
+                direct=direct*scale[...,None,None]
+            if hasattr(m, "direct_until"):
+                direct=direct*(pos < m.direct_until)[None,:,None,None]
+            y=y+direct
+        x=x+att.o_proj(y.flatten(2))
+        x=x+layer.mlp(layer.post_attention_layernorm(x))
+    last=x[:,-1] if last_indices is None else x[torch.arange(n,device=x.device),last_indices]
+    return model.lm_head(model.model.norm(last)).float()

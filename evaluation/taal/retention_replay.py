@@ -60,11 +60,11 @@ class FixedInputReplay:
         self.originals = {}
 
     def _wrap(self, layer, original):
-        def update(memory, state, inputs, keys, values, write_mask):
+        def update(memory, state, inputs, keys, values, write_mask, controls=None):
             B, C, D = keys.shape
             if (B, C) != (1, 1):
                 raise ValueError("Replay captures exactly one session/token per update")
-            normal = original(state, inputs, keys, values, write_mask)
+            normal = original(state, inputs, keys, values, write_mask, controls)
             self.inputs[layer].append(torch.cat((inputs.float(), keys, values), -1).detach())
             observer = memory.trace_observer
             previous = (memory.updates_enabled, memory.forgetting_enabled, memory.momentum_enabled)
@@ -80,7 +80,7 @@ class FixedInputReplay:
                         self.events[policy].append(scalar_write(layer, position, old, per_token, new, mask, strength,
                                                                updates_enabled=updates_enabled))
                     memory.trace_observer = record
-                    self.states[policy][layer] = original(self.states[policy][layer], inputs, keys, values, mask)
+                    self.states[policy][layer] = original(self.states[policy][layer], inputs, keys, values, mask, controls)
             finally:
                 memory.trace_observer = observer
                 memory.updates_enabled, memory.forgetting_enabled, memory.momentum_enabled = previous

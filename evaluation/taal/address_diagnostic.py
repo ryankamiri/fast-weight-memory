@@ -69,11 +69,12 @@ class AddressCapture:
         self.addresses = addresses
         self.capture_writes = capture_writes
         self.originals = {}
+        self.control_modes = {}
         if reference is not None and (set(reference) != set(self.layers) or set(addresses) != set(self.layers)):
             raise ValueError("Oracle must cover exactly the native memory layers")
 
     def _wrap(self, layer, original):
-        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype):
+        def process(memory, state, queries, keys, values, inputs, write_mask, output_dtype, controls=None):
             B, C, D = queries.shape
             if (B, C) != (1, 1):
                 raise ValueError("Address capture requires B=C=1")
@@ -115,12 +116,15 @@ class AddressCapture:
         for layer in self.layers:
             memory = self.model.model.layers[layer].taal.neural_memory
             self.originals[layer] = memory._process_chunk
+            self.control_modes[layer] = memory.precompute_controls
+            memory.precompute_controls = False
             memory._process_chunk = MethodType(self._wrap(layer, memory._process_chunk), memory)
         return self
 
     def __exit__(self, *_):
         for layer, original in self.originals.items():
             self.model.model.layers[layer].taal.neural_memory._process_chunk = original
+            self.model.model.layers[layer].taal.neural_memory.precompute_controls = self.control_modes[layer]
 
     def payload(self):
         result = {}

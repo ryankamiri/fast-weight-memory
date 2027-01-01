@@ -1,0 +1,5 @@
+# dev uses the original 32 validation questions and a separate two-fact 512.
+# Switch to test for the original 512 and the frozen two-fact 512.
+split: dev
+single_fact: true
+multi_fact: true

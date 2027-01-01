@@ -119,7 +119,7 @@ class RunawayRecorder:
         return correction
 
     def _process(self, layer, memory, original):
-        def process(state, queries, keys, values, inputs, mask, output_dtype):
+        def process(state, queries, keys, values, inputs, mask, output_dtype, controls=None):
             B, C, D = keys.shape
             if B != 1 or C != 1 or state.pending_count:
                 raise ValueError("Runaway diagnostic requires B=1, C=1 and no pending writes")
@@ -225,6 +225,7 @@ class RunawayRecorder:
             memory = adapter.neural_memory
             self.tails[index] = deque(maxlen=self.tail_size)
             self.initial_norms[index] = float(weights_norm(dict(memory.memory_mlp.named_parameters())))
+            self.stack.enter_context(patch.object(memory, "precompute_controls", False))
             self.stack.enter_context(patch.object(memory, "_process_chunk", self._process(index, memory, memory._process_chunk)))
             self.stack.enter_context(patch.object(memory, "_chunk_gradient", self._gradient(index, memory._chunk_gradient)))
             handles = [
