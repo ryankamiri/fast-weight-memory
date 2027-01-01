@@ -76,7 +76,7 @@ def tag(original: dict, name: str, split: str) -> dict:
     return row
 
 
-def context_example(tokenizer, original: dict, *, name: str, split: str,
+def context_example(tokenizer, original: dict, name: str, split: str,
                     document: dict | None, pre_fact_tokens: int, gap: int) -> dict:
     row = tag(original, name, split)
     fact_end_ids = tokenizer.encode(".\nAssistant: Understood.\n\n", add_special_tokens=False)

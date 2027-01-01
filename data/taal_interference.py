@@ -13,7 +13,7 @@ from data.taal_state_probe import build_probe_examples
 from evaluation.taal.lifecycle import lifecycle_boundaries
 
 
-def build_interference_examples(tokenizer, *, seed=73):
+def build_interference_examples(tokenizer, seed=73):
     base = build_probe_examples(tokenizer, seed=seed)
     labels = sorted({(row["answer"], row["target_token_id"]) for row in base})
     rng = random.Random(seed + 1000)

@@ -37,7 +37,7 @@ class _LayerRecorder:
         self._updates_enabled = True
         self._pending_prefix_change: Float[torch.Tensor, ""] | None = None
 
-    def begin_call(self, *, text_length: int, persistent_count: int) -> None:
+    def begin_call(self, text_length: int, persistent_count: int) -> None:
         if text_length < 1 or persistent_count < 0:
             raise ValueError("Invalid TaaL trace call lengths")
         if self._active:
@@ -61,7 +61,6 @@ class _LayerRecorder:
         after: NeuralMemoryState,
         write_mask: Bool[torch.Tensor, "1 C"],
         write_strength: Float[torch.Tensor, "1 C"],
-        *,
         updates_enabled: bool = True,
     ) -> None:
         if not self._active:

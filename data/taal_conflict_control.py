@@ -14,7 +14,7 @@ MODEL_REVISION = "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
 
 
 def build_examples(
-    tokenizer, *, pairs: int, window: int, gap: int, allow_visible: bool = False
+    tokenizer, pairs: int, window: int, gap: int, allow_visible: bool = False
 ) -> list[dict]:
     if pairs < 2 or window < 32 or gap < 64 or (gap <= window and not allow_visible):
         raise ValueError("Need at least two pairs and a valid fact-to-answer gap")
@@ -71,7 +71,7 @@ def build_examples(
 
 
 def write_dataset(
-    output: Path, *, pairs: int, window: int, gap: int, allow_visible: bool = False
+    output: Path, pairs: int, window: int, gap: int, allow_visible: bool = False
 ) -> None:
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION)
     examples = build_examples(

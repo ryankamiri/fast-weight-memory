@@ -114,7 +114,7 @@ class _LayerRecorder:
         self._updates_enabled = True
         self._pending_prefix_change: Float[torch.Tensor, ""] | None = None
 
-    def begin_call(self, *, text_length: int, persistent_count: int) -> None:
+    def begin_call(self, text_length: int, persistent_count: int) -> None:
         if text_length < 1 or persistent_count < 0:
             raise ValueError("Invalid TaaL trace call lengths")
         if self._active:
@@ -138,7 +138,6 @@ class _LayerRecorder:
         after: NeuralMemoryState,
         write_mask: Bool[torch.Tensor, "1 C"],
         write_strength: Float[torch.Tensor, "1 C"],
-        *,
         updates_enabled: bool = True,
     ) -> None:
         if not self._active:
@@ -396,7 +395,7 @@ class TaalTraceRecorder(AbstractContextManager):
         return [prefix for recorder in self.recorders.values() for prefix in recorder.prefixes]
 
 
-def make_trace_tokens(token_ids: list[int], tokenizer, *, offset: int = 0, phase: str = "prompt") -> list[TraceToken]:
+def make_trace_tokens(token_ids: list[int], tokenizer, offset: int = 0, phase: str = "prompt") -> list[TraceToken]:
     if phase not in ("prompt", "generated"):
         raise ValueError("Token phase must be prompt or generated")
     return [
@@ -426,7 +425,6 @@ class TracedPrediction:
 def trace_greedy_prediction(
     model: TaalQwen3ForCausalLM,
     tokenizer,
-    *,
     token_id: int,
     position: int,
     state: TaalModelState,
@@ -485,7 +483,7 @@ def validate_generation_trace(root: Path, manifest: dict, example_id: str, predi
 
 
 class TaalTraceExporter:
-    def __init__(self, root: Path, *, run_metadata: dict):
+    def __init__(self, root: Path, run_metadata: dict):
         self.root = root
         self.manifest_path = root / "manifest.json"
         if self.manifest_path.exists():

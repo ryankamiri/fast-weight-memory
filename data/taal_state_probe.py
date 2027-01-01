@@ -11,7 +11,7 @@ from transformers import AutoTokenizer
 from data.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 
 
-def build_probe_examples(tokenizer, *, seed: int = 73) -> list[dict]:
+def build_probe_examples(tokenizer, seed: int = 73) -> list[dict]:
     base = build_examples(tokenizer, pairs=8, window=128, gap=192)
     rng = random.Random(seed)
     labels = [(row["answer"], row["target_token_id"]) for row in base]

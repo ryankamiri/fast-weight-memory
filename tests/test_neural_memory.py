@@ -46,7 +46,7 @@ def always_vmap_gradient(
 
 
 def always_vmap_chunk_gradient(
-    memory, weights: dict[str, Float[torch.Tensor, "B *param"]], keys: Float[torch.Tensor, "B C D"], values: Float[torch.Tensor, "B C D"], write_strength: Float[torch.Tensor, "B C"], *, trace_tokens=False
+    memory, weights: dict[str, Float[torch.Tensor, "B *param"]], keys: Float[torch.Tensor, "B C D"], values: Float[torch.Tensor, "B C D"], write_strength: Float[torch.Tensor, "B C"], trace_tokens=False
 ):
     return ChunkGradientResult(
         chunk_gradients=always_vmap_gradient(

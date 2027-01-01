@@ -47,7 +47,6 @@ def evolve_shadow_writer(
     initial: NeuralMemoryState,
     reference: QueryWriteReplay,
     layer: int,
-    *,
     position_offset: int,
 ) -> ShadowWriterResult:
     """Replay inputs BEFORE k/v projection and convolution, not donor k/v.
@@ -77,7 +76,6 @@ def evolve_shadow_writer(
         after,
         mask: Bool[torch.Tensor, "B 1"],
         strength: Float[torch.Tensor, "B 1"],
-        *,
         updates_enabled=True,
     ):
         index = len(writes)

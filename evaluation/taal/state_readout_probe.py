@@ -37,7 +37,7 @@ class StateFeatures:
 
 
 class StateProjector:
-    def __init__(self, initial: NeuralMemoryStates, *, dimension: int, seed: int):
+    def __init__(self, initial: NeuralMemoryStates, dimension: int, seed: int):
         if type(dimension) is not int or dimension < 1:
             raise ValueError("projection_dim must be a positive integer")
         self.layers = sorted(initial)
@@ -97,7 +97,7 @@ def validate_splits(examples: list[dict]) -> list[int]:
 
 
 @torch.inference_mode()
-def filler_forward(model, ids: list[int], state, *, start: int, end: int,
+def filler_forward(model, ids: list[int], state, start: int, end: int,
                    execution_block_size: int, hidden_span: tuple[int, int] | None):
     """Apply a key mask to retained absolute positions, never an old KV length."""
     output = None
@@ -142,7 +142,7 @@ def save_tensor_payload(path: Path, payload: dict | Shaped[torch.Tensor, "*axes"
 
 
 @torch.inference_mode()
-def collect_example(model, tokenizer, example: dict, *, projector: StateProjector,
+def collect_example(model, tokenizer, example: dict, projector: StateProjector,
                     root: Path, exporter: TaalTraceExporter | None,
                     execution_block_size: int, save_memory_states: bool) -> dict[str, StateFeatures]:
     boundaries = lifecycle_boundaries(example, tokenizer)
@@ -229,7 +229,6 @@ def ridge_readout(
     val_y: Int[torch.Tensor, "N_val"],
     test_x: Float[torch.Tensor, "N_test D"],
     test_y: Int[torch.Tensor, "N_test"],
-    *,
     classes: int,
     strengths: list[float],
 ):
@@ -263,7 +262,7 @@ def ridge_readout(
     }, {"mean": mean, "std": std, "weights": weights}
 
 
-def fit_probes(examples, features: dict[str, StateFeatures], *, groups: dict[str, list[int]],
+def fit_probes(examples, features: dict[str, StateFeatures], groups: dict[str, list[int]],
                strengths: list[float], shuffled_controls: int, seed: int):
     labels = validate_splits(examples)
     indices: dict[str, Int[torch.Tensor, "N_split"]] = {split: torch.tensor([i for i, row in enumerate(examples) if row["probe_split"] == split])

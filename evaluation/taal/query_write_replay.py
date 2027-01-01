@@ -28,7 +28,7 @@ class QueryWriteInputs:
 class QueryWriteReplay:
     def __init__(
         self, model, token_count: int, reference: "QueryWriteReplay | None" = None,
-        *, references_by_layer: dict[int, "QueryWriteReplay"] | None = None,
+        references_by_layer: dict[int, "QueryWriteReplay"] | None = None,
     ):
         if model.training or model.config.memory_chunk_size != 1:
             raise ValueError("Query write replay requires eval and memory_chunk_size=1")

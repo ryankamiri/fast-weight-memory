@@ -162,7 +162,7 @@ def forget_override(model, value: float | None):
 
 
 @torch.inference_mode()
-def inspect_episode(model, example: dict, tokenizer, *, forget: float | None) -> dict:
+def inspect_episode(model, example: dict, tokenizer, forget: float | None) -> dict:
     if model.config.memory_chunk_size != 1:
         raise ValueError("The per-token mechanism probe requires memory_chunk_size=1")
     prefix_ids, query_ids = split_episode(example)

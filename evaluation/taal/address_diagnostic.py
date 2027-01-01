@@ -53,7 +53,7 @@ class AddressCapture:
     W/S must equal the native post-write state exactly at every selected layer.
     """
 
-    def __init__(self, model, *, start: int, persistent: bool = False, capture_writes: bool = False,
+    def __init__(self, model, start: int, persistent: bool = False, capture_writes: bool = False,
                  reference: dict[int, NativeWrite] | None = None,
                  addresses: dict[int, Float[torch.Tensor, "D"]] | None = None):
         if model.training or model.config.memory_chunk_size != 1:

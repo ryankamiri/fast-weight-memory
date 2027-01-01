@@ -41,7 +41,6 @@ def scalar_write(
     new,
     mask: Bool[torch.Tensor, "B C"],
     strength: Float[torch.Tensor, "B C"],
-    *,
     updates_enabled=True,
 ):
     # Accumulate on device. Transfer only after the normal filler forward ends.
@@ -65,7 +64,7 @@ def scalar_write(
 
 
 class FixedInputReplay:
-    def __init__(self, model, acquired, *, start, policies=POLICIES):
+    def __init__(self, model, acquired, start, policies=POLICIES):
         if model.training or model.config.memory_chunk_size != 1:
             raise ValueError("Fixed-input replay requires eval mode and chunk size one")
         if not policies or policies[0] != "normal" or not set(policies) <= set(POLICIES):
@@ -110,7 +109,6 @@ class FixedInputReplay:
                         new,
                         mask: Bool[torch.Tensor, "B C"],
                         strength: Float[torch.Tensor, "B C"],
-                        *,
                         updates_enabled=True,
                     ):
                         per_token = {name: value[:, 0] for name, value in gradients.items()}

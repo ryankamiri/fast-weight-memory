@@ -8,7 +8,7 @@ import yaml
 from data.taal_conflict_control import write_dataset
 
 
-def prepare(*, gap: int, output_dir: Path) -> tuple[Path, Path]:
+def prepare(gap: int, output_dir: Path) -> tuple[Path, Path]:
     if gap not in (64, 192, 512, 1024):
         raise ValueError("The declared distance sweep uses gaps 64, 192, 512, 1024")
     output_dir.mkdir(parents=True, exist_ok=True)

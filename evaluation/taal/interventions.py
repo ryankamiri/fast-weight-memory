@@ -94,7 +94,7 @@ AUDIT_CONDITIONS = (
 
 
 def audit_conditions(
-    suite: str, *, layer_groups: dict[str, list[int]] | None = None,
+    suite: str, layer_groups: dict[str, list[int]] | None = None,
     read_layers_off: list[int] | None = None, num_layers: int | None = None,
     target_layer: int | None = None,
     query_token_count: int | None = None,
@@ -346,7 +346,7 @@ def compose_memory_states(
 
 @contextmanager
 def memory_execution_controls(
-    model, *, persistent_writes_enabled: bool = True, updates_enabled: bool = True,
+    model, persistent_writes_enabled: bool = True, updates_enabled: bool = True,
     momentum_enabled: bool = True, forgetting_enabled: bool = True,
     read_layers: tuple[int, ...] | None = None,
 ):

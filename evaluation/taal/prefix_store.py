@@ -126,7 +126,6 @@ class PrefixStore:
         example: dict,
         state: TaalModelState,
         trace: PrefixTrace | None,
-        *,
         batch_index: int = 0,
     ) -> None:
         cache = state.past_key_values

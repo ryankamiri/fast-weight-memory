@@ -9,7 +9,7 @@ from transformers import AutoTokenizer
 from data.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 
 
-def build_capacity_examples(tokenizer, *, pairs: int = 1, gap: int = 64) -> list[dict]:
+def build_capacity_examples(tokenizer, pairs: int = 1, gap: int = 64) -> list[dict]:
     if type(pairs) is not int or pairs < 1:
         raise ValueError("Capacity datasets require a positive number of record pairs")
     # Keep the attention window fixed while varying distance or task diversity.

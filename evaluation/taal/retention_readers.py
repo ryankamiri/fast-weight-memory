@@ -21,7 +21,7 @@ def fit_reader(
     train_y: Int[torch.Tensor, "N_train"],
     val: Float[torch.Tensor, "N_val P"],
     val_y: Int[torch.Tensor, "N_val"],
-    *, classes, kind, strengths, seed, epochs=200,
+    classes, kind, strengths, seed, epochs=200,
 ):
     if kind == "ridge":
         mean: Float[torch.Tensor, "P"] = train.mean(0)
@@ -134,7 +134,7 @@ def reader_sweep(examples, features, settings):
             "readers": summary}, readers
 
 
-def load_saved_features(source, examples, *, dimension, seed, device):
+def load_saved_features(source, examples, dimension, seed, device):
     initial = torch.load(source / "memory_states/initial.pt", weights_only=True)
     states = {layer: SimpleNamespace(**{name: {key: tensor.to(device) for key, tensor in values.items()}
                                         for name, values in state.items()}, pending_count=0)

@@ -228,7 +228,7 @@ class TaalMicrobatchTimer:
 class TaalKernelSampler:
     """One bounded CPU/CUDA operator trace, not the enormous full training graph."""
 
-    def __init__(self, model, device, output_path, *, warmup_calls=16, sample_calls=64):
+    def __init__(self, model, device, output_path, warmup_calls=16, sample_calls=64):
         self.memory_mlp = model.model.layers[0].taal.neural_memory.memory_mlp
         self.device = device
         self.output_path = Path(output_path)
@@ -305,7 +305,7 @@ class TaalEvaluationTimings:
         self.samples = defaultdict(lambda: [0, 0.0])
 
     @contextmanager
-    def phase(self, name, *, tokens=0, detailed=False):
+    def phase(self, name, tokens=0, detailed=False):
         if not self.enabled:
             yield
             return

@@ -100,7 +100,6 @@ def _templates(record_name):
 def build_bridge_example(
     tokenizer,
     filler_ids,
-    *,
     fact_index,
     answer_text,
     target_token_id,

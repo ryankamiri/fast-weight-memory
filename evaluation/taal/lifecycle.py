@@ -42,7 +42,7 @@ def lifecycle_stores(directory: Path, identity: dict) -> dict[str, PrefixStore]:
 @torch.inference_mode()
 def save_lifecycle_prefixes(
     model, tokenizer, example: dict, final_store: PrefixStore,
-    stores: dict[str, PrefixStore], *, device, layers: list[int],
+    stores: dict[str, PrefixStore], device, layers: list[int],
     execution_block_size: int, persistent_writes_enabled: bool,
     capture_gap_frozen: bool,
 ) -> None:

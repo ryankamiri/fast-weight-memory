@@ -288,7 +288,6 @@ class NeuralMemory(nn.Module):
         keys: Float32[torch.Tensor, "B C D"],
         values: Float32[torch.Tensor, "B C D"],
         write_strength: Float32[torch.Tensor, "B C"],
-        *,
         trace_tokens: bool = False,
     ) -> ChunkGradientResult:
         B, C, D = keys.shape
