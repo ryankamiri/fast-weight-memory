@@ -7,7 +7,6 @@ for one bounded GPU allocation and durably spawns its successor.
 """
 
 from dataclasses import asdict
-from functools import partial
 import json
 import os
 from pathlib import Path
@@ -18,35 +17,19 @@ import modal
 
 from evaluation.storage import atomic_json, file_sha256
 from scripts.cloud_training import (
-    ARTIFACT_VOLUME, CACHE_VOLUME, DATASET_VOLUME, EXECUTION_DICT, SOURCE_DIRECTORIES,
-    WANDB_SECRET, CloudRun, completed_stage, excluded_source, execute_stage,
+    DATASET_VOLUME, EXECUTION_DICT,
+    WANDB_SECRET, CloudRun, completed_stage, execute_stage,
     campaign_directory, campaign_progress, reserve_attempt, reserve_campaign_attempt, source_fingerprint,
 )
+from scripts.modal_resources import ROOT, artifacts, cache, image
 from scripts.single_fact import compare
 from scripts.single_fact_preflight import check_inputs, check_precision_recipe
 from scripts.varied_retrieval_preflight import check_inputs as check_varied_inputs, check_recipes
 
 
-ROOT = Path(__file__).resolve().parents[1]
 app = modal.App(os.environ.get("FWM_MODAL_APP_NAME", "taal-training"), include_source=False)
 datasets = modal.Volume.from_name(DATASET_VOLUME)
-artifacts = modal.Volume.from_name(ARTIFACT_VOLUME)
-cache = modal.Volume.from_name(CACHE_VOLUME)
 executions = modal.Dict.from_name(EXECUTION_DICT)
-
-image = (
-    modal.Image.debian_slim(python_version="3.12")
-    .uv_sync(str(ROOT), groups=["cloud"], extra_options="--no-default-groups")
-    .env({"PYTHONPATH": "/app", "HF_HOME": "/cache/huggingface",
-          "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "OMP_NUM_THREADS": "2"})
-    .workdir("/app")
-)
-for directory in SOURCE_DIRECTORIES:
-    # Modal passes paths relative to each uploaded directory.
-    ignore = partial(excluded_source, root=ROOT / directory)
-    image = image.add_local_dir(ROOT / directory, f"/app/{directory}", ignore=ignore)
-for filename in ("pyproject.toml", "uv.lock"):
-    image = image.add_local_file(ROOT / filename, f"/app/{filename}")
 
 volumes = {"/datasets": datasets.with_mount_options(read_only=True),
            "/artifacts": artifacts, "/cache": cache}

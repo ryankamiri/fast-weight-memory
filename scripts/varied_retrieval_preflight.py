@@ -12,19 +12,18 @@ from tokenizers import Tokenizer
 from transformers import PreTrainedTokenizerFast
 import yaml
 
-from data.balanced_retrieval import SPLITS, token_span
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_workshop import SOURCE_REVISION
-from data.varied_retrieval import ABSTENTION, FACT_TEMPLATES, QUERY_TEMPLATES, ROOT, VERSION, VariedRetrievalConfig
+from data.legacy.balanced_retrieval import SPLITS, token_span
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_workshop import SOURCE_REVISION
+from data.legacy.varied_retrieval import ABSTENTION, FACT_TEMPLATES, QUERY_TEMPLATES, ROOT, VERSION, VariedRetrievalConfig
 from evaluation.storage import file_sha256
+from scripts.cloud_training import EPOCH_PHASES, EPOCH_STEPS
 from training.config import TrainingConfig, load_config
 
 
 RECIPE_ROOT = Path("training/configs/taal")
 ARMS = ("answer_only", "answer_eos")
 CAMPAIGN_ARMS = (*ARMS, "lr6e4", "paired_ga2", "input_rmsnorm", "slow_cosine")
-EPOCH_STEPS = (2048, 4096, 6144)
-EPOCH_PHASES = tuple(f"epoch-{epoch}" for epoch in range(1, len(EPOCH_STEPS) + 1))
 
 
 def epoch_steps(config: TrainingConfig, train_examples: int = 2048) -> tuple[int, ...]:

@@ -10,9 +10,9 @@ import random
 
 from transformers import AutoTokenizer
 
-from data.balanced_retrieval import SPLITS, token_span
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_workshop import SOURCES, SOURCE_REVISION
+from data.legacy.balanced_retrieval import SPLITS, token_span
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_workshop import SOURCES, SOURCE_REVISION
 from evaluation.storage import atomic_json, file_sha256
 
 

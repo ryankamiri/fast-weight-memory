@@ -1,6 +1,6 @@
 """Counterbalanced MoNe transfer on frozen Qwen2.5."""
 from scripts import modal_mone128 as base
-from scripts.modal_training import image as source
+from scripts.modal_resources import image as source
 from pathlib import Path
 from jaxtyping import Float, Int
 import json,math,time,torch,modal,numpy as np

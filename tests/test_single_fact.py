@@ -15,9 +15,9 @@ from tokenizers import Tokenizer, models, pre_tokenizers
 import torch
 from transformers import PreTrainedTokenizerFast
 
-from data.balanced_retrieval import LABELS
+from data.legacy.balanced_retrieval import LABELS
 from data.retrieval import load_retrieval_splits
-from data.single_fact import SingleFactConfig, build, prepare
+from data.legacy.single_fact import SingleFactConfig, build, prepare
 from evaluation.storage import atomic_json
 from scripts.retrieval_exposure_audit import Allocation
 from scripts.single_fact import PHASE_ALLOCATIONS, finish_comparison, generation, pipeline, prepare_recipes

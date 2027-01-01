@@ -19,7 +19,7 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.shared.contracts import Prediction
 
-from data.balanced_retrieval import RetrievalConfig, export_bundle
+from data.legacy.balanced_retrieval import RetrievalConfig, export_bundle
 from data.dataloader import CausalLMCollator, create_dataloader
 from data.retrieval import RetrievalDataset, load_retrieval_splits
 from evaluation.storage import file_sha256

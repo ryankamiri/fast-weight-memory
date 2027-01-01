@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from data.dataloader import create_dataloader
-from data.taal_conflict_control import build_examples
+from data.legacy.taal_conflict_control import build_examples
 from evaluation.taal.prepare_conflict_distance import prepare
 from evaluation.taal.read_path_diagnostic import relocate_fact
 from training.config import BridgeMemoryDataConfig, BridgeMemoryLossConfig, BridgeMemoryRecordRange
@@ -18,7 +18,7 @@ class CharacterTokenizer:
 
 class TaalDiagnosticSetupsTests(unittest.TestCase):
     def test_conflicting_pair_differs_only_at_evicted_answer(self):
-        with patch("data.taal_conflict_control.single_token_labels") as labels:
+        with patch("data.legacy.taal_conflict_control.single_token_labels") as labels:
             labels.return_value = [("one", 1000), ("two", 1001), ("three", 1002), ("four", 1003)]
             rows = build_examples(CharacterTokenizer(), pairs=2, window=128, gap=512)
         self.assertEqual(len(rows), 4)
@@ -32,7 +32,7 @@ class TaalDiagnosticSetupsTests(unittest.TestCase):
         self.assertEqual(rows[1]["target_token_id"], 1001)
 
     def test_visible_distance_preserves_matched_pair_and_records_gap(self):
-        with patch("data.taal_conflict_control.single_token_labels") as labels:
+        with patch("data.legacy.taal_conflict_control.single_token_labels") as labels:
             labels.return_value = [("one", 1000), ("two", 1001), ("three", 1002), ("four", 1003)]
             rows = build_examples(
                 CharacterTokenizer(), pairs=2, window=128, gap=128,
@@ -59,7 +59,7 @@ class TaalDiagnosticSetupsTests(unittest.TestCase):
             self.assertTrue(settings["save_traces"])
 
     def test_relocation_preserves_length_query_and_target(self):
-        with patch("data.taal_conflict_control.single_token_labels") as labels:
+        with patch("data.legacy.taal_conflict_control.single_token_labels") as labels:
             labels.return_value = [("one", 1000), ("two", 1001), ("three", 1002), ("four", 1003)]
             row = build_examples(CharacterTokenizer(), pairs=2, window=128, gap=512)[0]
         moved = relocate_fact(row, CharacterTokenizer(), 200)
@@ -70,7 +70,7 @@ class TaalDiagnosticSetupsTests(unittest.TestCase):
         self.assertEqual(moved["input_ids"][moved["fact_position"]], 1000)
 
     def test_local_jsonl_loads_as_bridge_memory(self):
-        with patch("data.taal_conflict_control.single_token_labels") as labels:
+        with patch("data.legacy.taal_conflict_control.single_token_labels") as labels:
             labels.return_value = [("one", 1000), ("two", 1001), ("three", 1002), ("four", 1003)]
             rows = build_examples(CharacterTokenizer(), pairs=2, window=128, gap=192)
         with tempfile.TemporaryDirectory() as folder:

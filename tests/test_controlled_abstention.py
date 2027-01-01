@@ -5,7 +5,7 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-from data.controlled_abstention import build_examples
+from data.legacy.controlled_abstention import build_examples
 from evaluation.shared.benchmarks import ControlledBenchmark
 from evaluation.shared.runner import rescore
 from evaluation.storage import append_result

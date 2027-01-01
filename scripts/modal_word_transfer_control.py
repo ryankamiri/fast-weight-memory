@@ -10,7 +10,7 @@ import torch
 from transformers import AutoTokenizer
 
 from architectures.taal.qwen.configuration import TaalQwen3Config
-from data.varied_retrieval import render, VariedRetrievalConfig
+from data.legacy.varied_retrieval import render, VariedRetrievalConfig
 from evaluation.models import load_model
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256, read_results
 from scripts.cloud_training import CloudRun

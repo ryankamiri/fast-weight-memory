@@ -8,8 +8,8 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_min_capacity import build_capacity_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_min_capacity import build_capacity_examples
 
 
 EXPERIMENTS = ("bindings", "context", "questions")

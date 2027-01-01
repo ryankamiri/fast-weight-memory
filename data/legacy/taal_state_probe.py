@@ -8,7 +8,7 @@ import random
 
 from transformers import AutoTokenizer
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 
 
 def build_probe_examples(tokenizer, seed: int = 73) -> list[dict]:

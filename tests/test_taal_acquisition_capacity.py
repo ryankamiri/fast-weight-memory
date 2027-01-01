@@ -9,8 +9,8 @@ from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_min_capacity import build_capacity_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_min_capacity import build_capacity_examples
 from evaluation.taal.acquisition_diagnostic import (
     STAGES, acquisition_rows, collect_acquisition, opposing_donors,
 )

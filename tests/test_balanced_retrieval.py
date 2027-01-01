@@ -11,7 +11,7 @@ from tokenizers.models import BPE
 from tokenizers.pre_tokenizers import ByteLevel
 from transformers import PreTrainedTokenizerFast
 
-from data.balanced_retrieval import RetrievalConfig, build_bundle, export_bundle, token_span
+from data.legacy.balanced_retrieval import RetrievalConfig, build_bundle, export_bundle, token_span
 from data.dataloader import CausalLMCollator
 from evaluation.shared.benchmarks import ControlledBenchmark
 

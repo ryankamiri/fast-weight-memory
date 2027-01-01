@@ -12,9 +12,10 @@ import sys
 import time
 
 from evaluation.storage import atomic_json, ensure_manifest, file_sha256
-from scripts.varied_retrieval_preflight import EPOCH_PHASES, EPOCH_STEPS
 
 
+EPOCH_STEPS = (2048, 4096, 6144)
+EPOCH_PHASES = tuple(f"epoch-{epoch}" for epoch in range(1, len(EPOCH_STEPS) + 1))
 SOURCE_DIRECTORIES = ("architectures", "data", "evaluation", "inference", "scripts", "training", "utils")
 DATASET_VOLUME = "taal-datasets"
 ARTIFACT_VOLUME = "taal-runs"

@@ -45,7 +45,7 @@ case "$1" in
         ;;
 esac
 
-python -m data.taal_conflict_control \
+python -m data.legacy.taal_conflict_control \
     --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
 python -m utils.explorer_preflight --config "${CONFIG}"
 export CHECKPOINT_RUN_ID="taal-conflict-$1-${SLURM_JOB_ID}"

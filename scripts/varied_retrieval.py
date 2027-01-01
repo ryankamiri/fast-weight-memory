@@ -16,7 +16,7 @@ from transformers import AutoTokenizer
 import wandb
 
 from architectures.taal.qwen.configuration import TaalQwen3Config
-from data.varied_retrieval import ROOT
+from data.legacy.varied_retrieval import ROOT
 from evaluation.models import load_model
 from evaluation.shared.__main__ import load_rows, source_fingerprint, tokenizer_fingerprint
 from evaluation.shared.backends import QwenBackend

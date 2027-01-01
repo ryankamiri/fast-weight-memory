@@ -8,8 +8,8 @@ import random
 
 from transformers import AutoTokenizer
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_state_probe import build_probe_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_state_probe import build_probe_examples
 from evaluation.taal.lifecycle import lifecycle_boundaries
 
 

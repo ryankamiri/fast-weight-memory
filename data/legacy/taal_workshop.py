@@ -14,9 +14,9 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_d_heldout import D_CHECKPOINT_SHA256, D_DATASET_SHA256, repeat_tokens
-from data.taal_min_capacity import build_capacity_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_d_heldout import D_CHECKPOINT_SHA256, D_DATASET_SHA256, repeat_tokens
+from data.legacy.taal_min_capacity import build_capacity_examples
 
 
 ROOT = Path("data/taal_workshop")

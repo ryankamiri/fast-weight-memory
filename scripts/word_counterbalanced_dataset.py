@@ -3,7 +3,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from data.varied_retrieval import render, VariedRetrievalConfig
+from data.legacy.varied_retrieval import render, VariedRetrievalConfig
 from evaluation.storage import atomic_json, file_sha256
 
 

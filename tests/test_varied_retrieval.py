@@ -19,8 +19,8 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.retrieval import load_retrieval_splits
-from data.taal_workshop import SOURCES
-from data.varied_retrieval import VariedRetrievalConfig, build_bundle, write_bundle
+from data.legacy.taal_workshop import SOURCES
+from data.legacy.varied_retrieval import VariedRetrievalConfig, build_bundle, write_bundle
 from scripts.cloud_training import CloudRun, stage_command, stage_environment
 from scripts import modal_training
 from scripts.retrieval_exposure_audit import Allocation

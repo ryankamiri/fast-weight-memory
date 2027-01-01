@@ -6,7 +6,7 @@ import modal,torch,numpy as np
 from torch.nn import functional as F
 from transformers import Qwen2ForCausalLM
 from architectures.taal.qwen import mone25 as m
-from scripts.modal_training import image as base,artifacts,cache,ROOT
+from scripts.modal_resources import image as base,artifacts,cache,ROOT
 
 NAME='taal-mone-data-128'
 DIR=ROOT/'experiment_results/taal/128_mone_data'

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from data.taal_conflict_control import write_dataset
+from data.legacy.taal_conflict_control import write_dataset
 
 
 def prepare(gap: int, output_dir: Path) -> tuple[Path, Path]:

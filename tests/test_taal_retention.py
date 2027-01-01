@@ -61,8 +61,8 @@ class RetentionTests(unittest.TestCase):
 
     def test_competing_data_and_end_to_end_trace_export(self):
         from transformers import AutoTokenizer
-        from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-        from data.taal_interference import build_interference_examples
+        from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+        from data.legacy.taal_interference import build_interference_examples
         from evaluation.taal.lifecycle import lifecycle_boundaries
         tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
         rows = build_interference_examples(tokenizer)

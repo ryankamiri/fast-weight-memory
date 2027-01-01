@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import torch
-from data.varied_retrieval import render, VariedRetrievalConfig
+from data.legacy.varied_retrieval import render, VariedRetrievalConfig
 from evaluation.storage import file_sha256
 from scripts import modal_word_transfer_control as worker
 from training.checkpoint_storage import checkpoint_metadata

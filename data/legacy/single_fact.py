@@ -10,8 +10,8 @@ import random
 
 from transformers import AutoTokenizer
 
-from data.balanced_retrieval import FILLER, LABELS, render_example
-from data.retrieval_exposure import write_rows
+from data.legacy.balanced_retrieval import FILLER, LABELS, render_example
+from data.legacy.retrieval_exposure import write_rows
 from evaluation.storage import ensure_manifest, file_sha256
 
 

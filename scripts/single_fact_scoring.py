@@ -6,7 +6,7 @@ import re
 
 import numpy as np
 
-from data.balanced_retrieval import LABELS
+from data.legacy.balanced_retrieval import LABELS
 from evaluation.shared.benchmarks import ControlledBenchmark
 
 

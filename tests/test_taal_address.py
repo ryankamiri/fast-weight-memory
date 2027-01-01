@@ -99,8 +99,8 @@ class AddressTests(unittest.TestCase):
 
     def test_end_to_end_snapshots_oracles_and_export_resume(self):
         from transformers import AutoTokenizer
-        from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-        from data.taal_state_probe import build_probe_examples
+        from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+        from data.legacy.taal_state_probe import build_probe_examples
         tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
         selected, donors = select_heldout(build_probe_examples(tokenizer), "test")
         examples = selected[:2]

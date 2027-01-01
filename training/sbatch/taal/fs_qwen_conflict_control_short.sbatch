@@ -25,7 +25,7 @@ export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 export http_proxy="${http_proxy:-http://10.99.0.130:3128}"
 export https_proxy="${https_proxy:-http://10.99.0.130:3128}"
 
-python -m data.taal_conflict_control \
+python -m data.legacy.taal_conflict_control \
     --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
 CONFIG=training/configs/taal/qwen3_0_6b_conflict_control.yaml
 python -m utils.explorer_preflight --config "${CONFIG}"

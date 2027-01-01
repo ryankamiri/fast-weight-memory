@@ -6,7 +6,7 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 
 
 def build_capacity_examples(tokenizer, pairs: int = 1, gap: int = 64) -> list[dict]:

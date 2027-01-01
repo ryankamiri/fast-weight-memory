@@ -13,6 +13,7 @@ each answer token using those banks.
 | Fast-weight updates and MLP reads | `update` and `read` in [modal_write171.py](modal_write171.py) |
 | Local addressing | `Adapter.address` in [modal_identity196.py](modal_identity196.py) |
 | Passage, question and head dimensions | [memory_shapes.py](../architectures/taal/qwen/memory_shapes.py) |
+| Reproduce training streams and frozen evaluation panels | [Dataset guide](../data/conam/README.md) |
 | Controlled changes to readout and addressing | [Study 256](modal_conam256.py) |
 
 Some numbered study files still supply functions to the frozen model. Check

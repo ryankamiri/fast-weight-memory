@@ -31,7 +31,7 @@ if (( $# != 1 )) || [[ "$(git rev-parse HEAD)" != "$1" ]]; then
 fi
 CONFIG=training/configs/taal/qwen3_0_6b_conflict_no_fresh_query.yaml
 if [[ ! -f data/taal_conflict_control.jsonl ]]; then
-    python -m data.taal_conflict_control --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
+    python -m data.legacy.taal_conflict_control --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
 fi
 python -m utils.explorer_preflight --config "${CONFIG}"
 export CHECKPOINT_RUN_ID="taal-conflict-no-fresh-query-${SLURM_JOB_ID}"

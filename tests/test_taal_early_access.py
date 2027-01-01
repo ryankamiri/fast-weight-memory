@@ -12,7 +12,7 @@ from datasets import Dataset
 from unittest.mock import patch
 
 from data.dataloader import BridgeMemoryCollator, create_dataloader
-from data.taal_state_probe import build_probe_examples
+from data.legacy.taal_state_probe import build_probe_examples
 from evaluation.taal.interventions import audit_conditions, memory_execution_controls
 from evaluation.taal.state_audit import fork_session_state
 from evaluation.taal.state_readout_probe import (

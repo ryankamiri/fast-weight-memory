@@ -12,8 +12,8 @@ import sys
 from transformers import AutoTokenizer
 import yaml
 
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_d_heldout import (
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_d_heldout import (
     D_CHECKPOINT_SHA256, D_DATASET_SHA256, EXPERIMENTS,
     build_heldout_examples, dataset_metadata, dataset_text,
 )

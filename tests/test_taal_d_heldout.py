@@ -15,12 +15,12 @@ from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from data.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.taal_d_heldout import (
+from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_d_heldout import (
     D_CHECKPOINT_SHA256, EXPERIMENTS, build_heldout_examples,
     dataset_metadata, dataset_text,
 )
-from data.taal_min_capacity import build_capacity_examples
+from data.legacy.taal_min_capacity import build_capacity_examples
 from evaluation.taal import state_audit
 from evaluation.taal.heldout import summarize_heldout, verify_inputs
 from evaluation.taal.interventions import audit_conditions

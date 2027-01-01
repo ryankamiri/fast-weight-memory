@@ -28,7 +28,7 @@ if (( $# != 2 )); then
     echo "Usage: sbatch $0 CHECKPOINT OUTPUT_JSON" >&2
     exit 2
 fi
-python -m data.taal_conflict_control \
+python -m data.legacy.taal_conflict_control \
     --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
 python -m utils.explorer_preflight \
     --config evaluation/configs/taal/conflict_control_audit.yaml --checkpoint "$1"

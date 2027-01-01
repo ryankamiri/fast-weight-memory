@@ -20,7 +20,7 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
-from data.taal_workshop import ROOT as DATA, MODEL_ID, MODEL_REVISION, SOURCES, build_bundle, jsonl
+from data.legacy.taal_workshop import ROOT as DATA, MODEL_ID, MODEL_REVISION, SOURCES, build_bundle, jsonl
 from evaluation.taal import state_audit
 from evaluation.taal.prefix_store import PrefixStore
 from evaluation.taal.training_trace import export_training_traces

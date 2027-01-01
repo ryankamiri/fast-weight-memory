@@ -21,7 +21,7 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.retrieval import RetrievalDataset
-from data.retrieval_exposure import balanced_blocks, stratified_rows
+from data.legacy.retrieval_exposure import balanced_blocks, stratified_rows
 from evaluation.shared.retrieval_diagnostics import answer_loss, compare_logits, path_parity, score_answer, selection_counts
 from evaluation.storage import atomic_json, file_sha256
 from scripts.retrieval_exposure_audit import Allocation, generation_audit, load_checkpoint, token_diagnostics

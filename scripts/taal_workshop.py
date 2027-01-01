@@ -15,8 +15,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 import yaml
 
 from data.dataloader import BridgeMemoryCollator
-from data.taal_workshop import PARENT, ROOT, MODEL_ID, MODEL_REVISION
-from data.taal_d_heldout import D_CHECKPOINT_SHA256
+from data.legacy.taal_workshop import PARENT, ROOT, MODEL_ID, MODEL_REVISION
+from data.legacy.taal_d_heldout import D_CHECKPOINT_SHA256
 from evaluation.scoring import score_logits
 from evaluation.storage import append_result, ensure_manifest, read_results
 from evaluation.taal.interventions import audit_conditions
@@ -34,7 +34,7 @@ def read_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def validate_bundle(root: Path = ROOT, frozen: Path = Path("data/manifests/taal_workshop.json")) -> dict:
+def validate_bundle(root: Path = ROOT, frozen: Path = Path("data/legacy/manifests/taal_workshop.json")) -> dict:
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest != json.loads(frozen.read_text()):
         raise ValueError("Workshop dataset manifest differs from the committed split")
