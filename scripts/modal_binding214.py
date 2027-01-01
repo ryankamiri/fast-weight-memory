@@ -222,7 +222,7 @@ def work(model,c,ds,ck,pilot,p,commit):
         return result
     if not checks:
         checks['0']=evaluate(probe)
-        
+
     for i in range(len(logs),c['steps']):
         opt.zero_grad(set_to_none=True)
         b=select(ds,i,stage,c['arm'])

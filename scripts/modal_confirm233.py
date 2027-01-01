@@ -1,0 +1,224 @@
+"""Controlled tests of question and story sensitivity in neural-only F."""
+from scripts.modal_nouns217 import first,prev,a,s,h,m,torch,json,time,digest,Path,modal,F,diag,attach,origin,parent
+from unittest.mock import patch
+NAME='taal-233-confirm'
+ROOT=parent.ROOT.parent/NAME
+T=parent.T.parent/'233_babilong_plan'
+app=modal.App(NAME,include_source=False)
+image=parent.image.add_local_file(T/'confirm.json','/stream232.json')
+def work(model,c,ds,ck,pilot,p,commit):
+
+    if c['phase']=='Full':
+        model.eval().requires_grad_(False)
+        result={}
+        with torch.no_grad():
+            for tag,rows in ds.items():
+                group=result[tag]=[]
+                for i,b in enumerate(rows):
+                    seq=h.tensor(model,[b['ctx']+b['q']])
+                    cache=None
+                    pred=[]
+                    for _ in range(32):
+                        step=model(input_ids=seq,past_key_values=cache,use_cache=True,logits_to_keep=1)
+                        seq=step.logits[:,-1].argmax(-1,keepdim=True)
+                        cache=step.past_key_values
+                        pred.append(int(seq.item()))
+                        if pred[-1] in (151643,151645):break
+                    group.append([b['family'],pred])
+                    if i==0 or (i+1)%32==0:print('evaluated',tag,i+1,flush=True)
+        return dict(contract=c,out=result)
+    ref=origin(c)
+    fresh=c['fresh']
+    reset=False
+    if fresh:
+        torch.manual_seed(227)
+        base=ref['origin']['origin']
+        model.eval().requires_grad_(False)
+        mem,tmp,_=first.e.init(model,base)
+        first.cap.widen(mem,tmp)
+        first.w.add(model,mem,tmp,base)
+        mem.eval().requires_grad_(False)
+        r=base['recipe']
+        del tmp
+    else:
+        mem,r=first.setup(model,ref,ck)
+    assert digest(pilot)==c['pilot']
+    state=torch.load(pilot,map_location='cpu',weights_only=True)
+    assert state['contract']==c['parent']
+    vocab=mem[0].copy_path.vocab
+    ad=diag.Adapter(vocab,mem[0].w,'address')
+    if not reset:ad.load_state_dict(state['adapter'])
+    head=torch.nn.Parameter(state['head'].to(model.device).clone())
+    opt=torch.optim.AdamW([head])
+    opt.add_param_group(dict(params=list(ad.parameters())))
+
+    dev=model.device
+    torch.manual_seed(209)
+    d=mem[0].w
+    r=dict(r,controller='off')
+    extra=torch.nn.ParameterDict(dict(halt=torch.nn.Parameter(state['extra']['halt'].to(dev).clone())))
+    opt.add_param_group(dict(params=list(extra.parameters())))
+
+    arm='binary'
+    variant='F'
+    if 'changed' not in state:opt.load_state_dict(state['opt'])
+    groups=['head','adapter','stop']
+    changed={}
+    handles=[]
+    def add(group,subset):
+        assert subset
+        groups.append(group)
+        changed.update(subset)
+        opt.add_param_group(dict(params=[t.requires_grad_(True) for t in subset.values()],lr=.00003))
+    if variant in 'DEF':
+        add('memory-lora',{k:t for k,t in mem.named_parameters() if '.lora.' in k})
+    if variant in 'EF':
+        add('memory-core',{k:t for k,t in mem.named_parameters() if k.split('.')[1] in ('initial','lr','decay','gate','scale','bias')})
+    if variant=='F':
+        mods,handles=attach(model,dev)
+        add('qwen-lora',{'qwen.'+k:t for k,t in mods.named_parameters()})
+    if 'changed' in state:
+        if not reset:
+            with torch.no_grad():
+                for key,t in changed.items():t.copy_(state['changed'][key])
+        assert changed.keys()==state['changed'].keys()
+        opt.load_state_dict(state['opt'])
+    if reset:
+        opt.state.clear()
+        with torch.no_grad():
+            torch.nn.init.xavier_uniform_(head)
+            extra['halt'].zero_()
+    offset=0 if reset else int(opt.state[head]['step'])
+    assert offset==c['offset']
+    if len(mem)==28 and not reset:
+        assert [int(st['step']) for st in opt.state.values()]==[int(st['step']) for st in state['opt']['state'].values()]
+        assert all('exp_avg' in st and 'exp_avg_sq' in st for st in opt.state.values())
+        print('AdamW restored',offset,len(opt.state),flush=True)
+    torch.set_rng_state(state['rng']) if 'rng' in state else None
+    # Release after setup
+    params=[t for group in opt.param_groups for t in group['params']]
+    assert not any(t.requires_grad for t in model.parameters())
+    assert r['path']=='neural' and not r['width'] and r['chunk']==512 and r['inject']=='kv'
+    route_test="native"
+    n=1
+    info={}
+    rates=[]
+    route=c['phase']
+    del state
+    for par in params:par.requires_grad_(False)
+    def gated(w,mu,k,v,eta,beta):
+        return a.update(w,mu,k,v,eta,beta,'dot')
+    def write(bs,track=False,freeze=False):
+        ids=h.tensor(model,[b['ctx'] for b in bs])
+
+        loc=ad.address(ids,vocab)
+        count=0
+        keys=[];history=[]; changes=[]
+        def step(w,mu,k,v,eta,beta):
+            nonlocal count
+            i=count//len(mem)
+            count+=1
+            k=F.normalize(k+.15*loc[:,:,512*i:512*(i+1)],dim=-1)
+
+            if not i:
+                u,t=w
+                w=(torch.cat([u,u.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
+            return gated(w,mu,k,v@ad.value,eta,beta)
+        with patch.object(s.bank.m,'step',step):
+            _,banks,cache=a.encode(model,mem,r,ids)
+        assert count==len(mem)*((ids.size(1)+511)//512) and cache is None
+        return banks,keys,history,changes
+    def read(bs,banks,keys,prior=None):
+        rows=[t for b in bs for t in b['rows']]
+        q=h.tensor(model,[t['q'] for t in rows])
+        L=max(len(t['y']) for t in rows)
+        y=h.tensor(model,[t['y']+[r['eos']]*(L-len(t['y'])) for t in rows])
+        mask=torch.arange(L,device=dev)[None,:]<h.tensor(model,[len(t['y']) for t in rows])[:,None]
+        if prior is None:prior=y[:,:-1]
+        size=prior.size(1)+1
+        addr=ad.address(torch.cat([q,prior],1),vocab)
+        parts=[]; sims=[]
+        def recall(l,u,raw,w,route,recipe):
+            z=F.normalize(l.address(raw+l.lora[0](u),0)+.15*addr,dim=-1)
+            x,t=(F.normalize(t,dim=-2) for t in l.initial)
+            init=(torch.cat([x,x.roll(1,-2)],-1),F.normalize(torch.cat([t,t.roll(1,-1)],-2),dim=-2))
+            def apply(weights):
+                return a.read(z,tuple(t.repeat_interleave(n,0) for t in weights))
+            val=apply(w)
+            delta=F.rms_norm(val-a.read(z,init),(d,),eps=1e-12)
+            out=(delta.transpose(1,2)*F.silu(l.gate(u)).unsqueeze(-1)).flatten(2)
+            parts.append(out[:,-size:])
+            if route_test=='neutral_kv':
+                return torch.zeros_like(out)
+            return out
+        with patch.object(a,'recall',recall):
+            z=a.logits(model,mem,r,(None,banks,None),q,prior,size)
+        x=torch.stack(parts).mean(0)
+        rep=F.normalize(F.linear(x,head),dim=-1)
+        aux=32*(rep@vocab.T)
+        scores=z+aux
+        scores[:,0]=aux[:,0]
+        if route_test=='qwen_scores':scores=z.clone()
+        if route_test=='vocab_scores':scores=aux.clone()
+        halt=None
+        if arm=='binary':
+            # Separate binary decision. No access to answer length during inference.
+            v=extra['halt']
+            halt=16*(F.normalize(x,dim=-1)@v[:-9]+v[-9:][torch.arange(size,device=dev).clamp(max=8)])
+            scores[:,:,r['eos']]=-1e5
+            if r['eos']==151645:scores[:,:,151643]=-1e5
+            if not torch.is_grad_enabled():
+                scores[:,:,r['eos']]=torch.where(halt>0,1e5,-1e5)
+        return scores,aux,rep,y,mask,halt,x
+    eos=r['eos']
+
+    def sketch(banks):
+        return torch.cat([t.flatten()[::521] for layer in banks for t in layer]).float()
+    def generate(banks,question):
+        prior=torch.empty((1,0),device=dev,dtype=torch.long)
+        for _ in range(32):
+            logits=read([dict(rows=[dict(q=question,y=[eos])])],banks,[],prior)[0][:,-1]
+            assert torch.isfinite(logits).all()
+            prior=torch.cat([prior,logits.argmax(-1,keepdim=True)],1)
+            if int(prior[0,-1])==eos:break
+        return prior[0].tolist()
+    out={}
+    with torch.no_grad():
+        for tag,rows in ds.items():
+            group=out[tag]=[]
+            for i,b in enumerate(rows):
+                pred=generate(write([b])[0],b['q'])
+                group.append([b['family'],pred])
+                if i==0 or (i+1)%32==0:print('evaluated',tag,i+1,flush=True)
+    assert digest(pilot)==c['pilot'] and digest(ck)==ref['sha']
+    for hook in handles:hook.remove()
+    return dict(contract=c,out=out,sha=c['pilot'])
+def check(c):
+    assert c['source']==digest(__file__) and c['app']==NAME and c['name'].isalnum()
+    assert 0<=c['steps']<=384 and (not c['steps'] or 'confirm' not in c['panels'])
+    while c['parent']['app']==NAME:
+        assert c['offset']==c['parent']['offset']+(c['parent']['steps'] if c['fresh'] else 0)
+        c=c['parent']
+    assert c['pilot']=={2736:'d6500d97501a59932f317de68015d177624666d85c2316762f04d7f587b869c2',17472:'1571bf5e51ba0eda356ce6380f4c2aa79e4b6ac841727a6dd7d188e4c8f49b04',17408:'f25f02e3e8252817cadcca4068077cc410a5b9d59c811cc5f7d5a9752aca6394'}[c['offset']]
+@app.function(image=image,**dict(m.opts,gpu='A100',max_containers=10,timeout=4200))
+def run(c):
+    check(c)
+    start=time.monotonic()
+    s.base.artifacts.reload()
+    assert digest('/stream232.json')==c['data']
+    ds=json.loads(Path('/stream232.json').read_bytes())
+    folder=ROOT/c['name']
+    folder.mkdir(exist_ok=True,parents=True)
+    path=folder/'result.json'
+    if path.exists():
+        result=json.loads(path.read_bytes())
+        assert result['contract']==c
+        return result
+    ref=origin(c)
+    par=c['parent']
+    obj=work(a.b.load(ref['origin']['origin']['recipe']),c,ds,prev.ROOT/ref['origin']['name']/'step576.pt',ROOT.parent/par['app']/par['name']/'resume.pt',folder,s.base.artifacts.commit)
+    obj['seconds']=time.monotonic()-start
+    path.write_text(json.dumps(obj,allow_nan=False))
+    s.base.artifacts.commit()
+    print('finished',c['name'],obj['seconds'],flush=True)
+    return obj

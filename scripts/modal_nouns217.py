@@ -243,7 +243,7 @@ def work(model,c,ds,ck,pilot,p,commit):
                 queries=[dict(b,rows=b['rows'][:1]) for b in ds['diag']['all']]
                 checks[mode]=evaluate(queries,mode)
                 print('route',mode,sum(q[0]==q[1] for q in checks[mode]),len(queries),flush=True)
-        
+
     for i in range(len(logs),c['steps']):
         opt.zero_grad(set_to_none=True)
         b=select(ds,i,stage,c['arm'])
