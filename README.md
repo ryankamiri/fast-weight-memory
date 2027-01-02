@@ -3,41 +3,34 @@
 **Persistent neural memory for language models with bounded context.**
 
 Fast-Weight Memory explores how a pretrained language model can continue learning
-within a conversation without retaining an ever-growing KV cache. The model uses
-a sliding context window as working memory and carries a fixed-size learned state
-between blocks as long-term memory.
+within a conversation without retaining an ever-growing KV cache. CoNAM processes
+passages in blocks and carries a fixed-size neural memory between them.
 
-The project currently extends dense Qwen3 models with two memory architectures:
+The project extends dense Qwen3 models with three memory architectures:
 
+- **CoNAM** learns to retrieve associations from neural weights after the
+  original passage KV cache has been discarded.
 - **TTCD** learns temporary fast weights from the difference between a
   longer-context teacher and a shorter-context student.
 - **TaaL** adds a Titans-style neural-memory module to each decoder layer and
   updates that memory online from the incoming sequence.
 
-Both architectures are built around the same goal: information that leaves the
-KV cache should still be able to affect later predictions.
+All three aim to preserve information after it leaves the KV cache.
 
-## How it works
+## How CoNAM works
 
 ```text
-incoming tokens
-      │
-      ▼
-bounded sliding-window KV cache ─── exact recent context
-      │
-      ▼
-Qwen3 decoder + persistent memory ── compressed state across windows
-      │
-      ▼
-next-token prediction
+passage block → update each layer's memory → discard the block's KV cache
+                         ↓
+question → query the updated memory → decode the answer
 ```
 
-The KV cache remains the model's precise working memory. The added memory state
-is bounded independently of conversation length and is updated as the sequence
-is processed.
+CoNAM retains the updated weights across blocks. The older TTCD and TaaL
+experiments also used sliding-window attention.
 
 | Architecture | Memory state | Write mechanism | Read mechanism |
 | --- | --- | --- | --- |
+| **CoNAM** | One multi-head memory per layer | Blockwise dot-product updates with learned strengths and momentum | Query-dependent changes in memory feed attention and a vocabulary decoder |
 | **TTCD** | Fast MLP weights at selected decoder layers | Teacher-student hidden-state corrections are accumulated and committed in chunks | The fast-weight output is added to the student representation |
 | **TaaL** | A neural-memory MLP at each decoder layer | Reconstruction surprise drives learned updates with momentum and forgetting | The current hidden state queries memory and receives a residual correction |
 
@@ -51,94 +44,56 @@ cd fast-weight-memory
 uv sync --frozen
 ```
 
-Authenticate with Hugging Face and Weights & Biases when training:
-
-```bash
-uv run hf auth login
-uv run wandb login
-```
-
 ## Training
 
-All training recipes use the same typed entry point. The `model.architecture`
-field in each YAML file selects TTCD or TaaL.
+### CoNAM
 
-### Continual pretraining
-
-[ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) provides
-natural long-form sequences for ordinary next-token continual pretraining.
-
-```bash
-uv run --frozen --no-dev torchrun --standalone --nproc-per-node=1 \
-  -m training.train \
-  --config training/configs/ttcd/qwen3_0_6b.yaml
-```
-
-### Delayed-recall pilot
-
-The bridge-memory dataset places a fact before the working-memory boundary and
-asks for it after its original K/V vectors have been evicted. This provides a
-controlled test of whether the added memory pathway can carry information across
-windows.
+[Reproduce the training curricula](training/conam/README.md) for RULER-F-17408
+and BABILong-ObjectSlow-2736. Each recipe fixes the data, batch order, stage
+boundaries and optimizer transitions. Start with a four-update CPU example
+that uses a tiny random model and synthetic inputs.
 
 ```bash
-uv run --frozen --no-dev torchrun --standalone --nproc-per-node=1 \
-  -m training.train \
-  --config training/configs/taal/qwen3_0_6b_delayed_recall_overfit_chunk1.yaml
+uv run --frozen python -m training.conam.train example --output checkpoints/example
 ```
 
-The initial TaaL recipe is intentionally a small overfitting test. It verifies
-that the memory pathway can learn delayed recall before scaling to held-out facts,
-paraphrases, and natural conversations.
-
-Explicit `..._chunk1.yaml`, `..._chunk4.yaml`, and `..._chunk8.yaml` recipes
-compare memory-update cadences. The unsuffixed recipe currently selects chunk 8
-for the eight-hour H200 run. The scores-only Pilot 1B configuration evaluates
-each trained checkpoint at its own cadence without per-token trace exports.
-
-### Configuration
-
-Architecture-specific recipes live in:
-
-- `training/configs/ttcd/`
-- `training/configs/taal/`
-
-Each recipe configures the base model, memory geometry, dataset, loss,
-optimization, validation ablations, checkpointing, and experiment tracking.
-Checkpoints are written to `checkpoints/<wandb-run-id>/{best,final}`.
-
-## Datasets
-
-The two training datasets answer different research questions:
-
-| Dataset | Purpose | Objective |
-| --- | --- | --- |
-| [ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) | Train memory-augmented models on natural long-form text | Next-token prediction over the sequence |
-| [Bridge memory](https://huggingface.co/datasets/ryankamiri/ttcd-bridge-memory) | Isolate recall after information leaves the KV cache | Delayed-answer prediction under visible, bridge, and no-bridge conditions |
-
-Rebuild the Qwen-tokenized ProLong dataset with:
+Preview either schedule with `python -m training.conam.train ruler --plan` or
+replace `ruler` with `babilong`. After preparing the [source files](data/conam/README.md)
+and [pretrained weights](training/conam/README.md), one command builds missing
+datasets, verifies every scheduled batch and trains the chosen specialist.
 
 ```bash
-uv run python -m scripts.prepare_prolong \
-  --repo-id ryankamiri/prolong-qwen
+python -m training.conam.train ruler --sources datasets/inputs --stories datasets/stories --output checkpoints/ruler
 ```
 
-Generate a bridge-memory configuration with custom window geometry:
+### TTCD and earlier TaaL experiments
+
+The original trainer loads typed configs for TTCD and TaaL. This example uses
+[ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) for TTCD.
+Configure Hugging Face and Weights & Biases as needed for this trainer.
 
 ```bash
-uv run python -m scripts.prepare_ttcd_bridge \
-  --teacher-window-size 4096 \
-  --student-window-size 2048 \
-  --chunk-size 1024
+uv run --frozen torchrun --standalone --nproc-per-node=1 \
+  -m training.train --config training/configs/ttcd/example.yaml
 ```
 
-This creates a Hugging Face dataset configuration named
-`t4096-s2048-c1024`. The geometry controls where facts, bridge mentions, and
-queries appear; the resulting records can be used by either memory architecture.
+Historical recipes and site-specific Slurm jobs are kept locally.
 
 ## Evaluation
 
-The evaluation suite supports:
+### CoNAM paper
+
+[Replay the paper results](evaluation/conam/README.md) from the local archive
+of predictions, write traces and training receipts. This runs on CPU without
+starting inference or contacting any cloud service.
+
+```bash
+python -m evaluation.conam.reproduce
+```
+
+### Historical LongMemEval and bridge-memory experiments
+
+The historical evaluation suite supports:
 
 - LongMemEval generation and grading;
 - full-attention and sliding-window Qwen baselines;
@@ -153,41 +108,24 @@ OPENAI_API_KEY=...
 TYPESAFE_API_KEY=...
 ```
 
-Prepare LongMemEval:
-
-```bash
-uv run python -m scripts.prepare_longmemeval --variant oracle --upload
-```
-
 Example Explorer submissions:
 
 ```bash
 mkdir -p logs
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_full.sbatch checkpoints/FULL_RUN/best
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_swa.sbatch checkpoints/SWA_RUN/best
-sbatch evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa.sbatch checkpoints/TTCD_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_full.sbatch checkpoints/FULL_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_swa.sbatch checkpoints/SWA_RUN/best
+sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa.sbatch checkpoints/TTCD_RUN/best
 ```
 
 Predictions and judgments are written under `output/longmemeval/`. Saved
 predictions can be graded again without rerunning generation.
 
-The TaaL delayed-recall state audit saves complete pre-query snapshots and optional
-prefix traces under `OUTPUT_DIR/prefix_states/`. Each prefix is computed once,
-then restored for the six query conditions. Episodes are scored as soon as their
-own and swap-donor snapshots are ready, without waiting for the full state bank.
-Resume with the same checkpoint,
-config, and output directory to reuse completed snapshots and scores. Changed
-checkpoint contents or settings require a new output directory. Snapshots include
-bounded K/V, neural weights, momentum, convolution history, and position metadata;
-they are evaluation artifacts, not training checkpoints.
-
 ## Research status
 
 This repository is an active research prototype, not a production memory system.
 TTCD established useful memory-dependent computation in some settings, but did
-not reliably recover completely evicted evidence. TaaL is the next architecture
-under evaluation, beginning with a controlled delayed-recall pilot before larger
-continual-training runs.
+not reliably recover completely evicted evidence. TaaL is under evaluation for
+online memory updates in bounded-context models.
 
 The central evaluation standard is stricter than aggregate language-model loss:
 a memory architecture should improve later predictions over the same checkpoint
@@ -202,9 +140,12 @@ architectures/
   ttcd/         Teacher-student fast-weight architecture
   titans/       Online neural-memory implementation
   taal/         Titans-as-a-Layer Qwen integration
-training/       Typed configs, dataloaders, trainer, and Slurm launchers
-evaluation/     LongMemEval and bridge-memory evaluation tools
-scripts/        Dataset preparation utilities
+data/conam/     Frozen dataset reconstruction and source hashes
+training/       CoNAM curricula, trainer and portable Slurm launcher
+evaluation/
+  conam/        Offline paper metrics, verification and plots
+  shared/       Benchmark runners and official scorers
+  taal/         Training and trace dependencies
+  legacy/       Historical experiments, configs and Slurm launchers
 tests/          Architecture, state, training, and evaluation tests
-throwaways/     Vibe-coded, disposable research prototypes
 ```

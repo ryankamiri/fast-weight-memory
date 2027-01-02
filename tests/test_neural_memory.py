@@ -3,15 +3,23 @@ from types import MethodType
 import unittest
 from unittest.mock import patch
 
+from jaxtyping import Bool, Float, Shaped
 import torch
 from torch.func import functional_call, grad, vmap
 from torch.nn import functional as F
 
 from architectures.titans.configuration import NeuralMemoryConfig
-from architectures.titans.neural_memory import MemoryMLPResult, NeuralMemory
+from architectures.titans.neural_memory import ChunkGradientResult, MemoryMLPResult, NeuralMemory
+from tests.taal_fixtures import assert_memory_state_equal
 
 
-def always_vmap_gradient(memory, weights, keys, values, write_strength):
+def always_vmap_gradient(
+    memory,
+    weights: dict[str, Float[torch.Tensor, "B *param"]],
+    keys: Float[torch.Tensor, "B C D"],
+    values: Float[torch.Tensor, "B C D"],
+    write_strength: Float[torch.Tensor, "B C"],
+) -> dict[str, Float[torch.Tensor, "B *param"]]:
     """Pre-fast-path implementation, retained as a numerical reference."""
     with torch.inference_mode(False), torch.enable_grad():
         if not memory.training:
@@ -20,12 +28,17 @@ def always_vmap_gradient(memory, weights, keys, values, write_strength):
                 value.detach().clone() for value in (keys, values, write_strength)
             )
 
-        def chunk_loss(sample_weights, chunk_keys, chunk_values, strength):
-            def predict(key):
+        def chunk_loss(
+            sample_weights: dict[str, Float[torch.Tensor, "*param"]],
+            chunk_keys: Float[torch.Tensor, "C D"],
+            chunk_values: Float[torch.Tensor, "C D"],
+            strength: Float[torch.Tensor, "C"],
+        ) -> Float[torch.Tensor, ""]:
+            def predict(key: Float[torch.Tensor, "D"]) -> Float[torch.Tensor, "D"]:
                 return functional_call(memory.memory_mlp, sample_weights, (key,)).predicted_values
 
-            predictions = vmap(predict)(chunk_keys)
-            loss = F.mse_loss(predictions, chunk_values, reduction="none").mean(-1)
+            predictions: Float[torch.Tensor, "C D"] = vmap(predict)(chunk_keys)
+            loss: Float[torch.Tensor, "C"] = F.mse_loss(predictions, chunk_values, reduction="none").mean(-1)
             return (strength * loss).sum()
 
         return vmap(grad(chunk_loss), in_dims=(0, 0, 0, 0))(
@@ -33,15 +46,31 @@ def always_vmap_gradient(memory, weights, keys, values, write_strength):
         )
 
 
-def always_vmap_read(memory, weights, queries):
-    def read_one(sample_weights, query):
+def always_vmap_chunk_gradient(
+    memory, weights: dict[str, Float[torch.Tensor, "B *param"]], keys: Float[torch.Tensor, "B C D"], values: Float[torch.Tensor, "B C D"], write_strength: Float[torch.Tensor, "B C"], trace_tokens=False
+):
+    return ChunkGradientResult(
+        chunk_gradients=always_vmap_gradient(
+            memory, weights, keys, values, write_strength
+        )
+    )
+
+
+def always_vmap_read(
+    memory, weights: dict[str, Float[torch.Tensor, "B *param"]], queries: Float[torch.Tensor, "B S D"]
+) -> Float[torch.Tensor, "B S D"]:
+    def read_one(
+        sample_weights: dict[str, Float[torch.Tensor, "*param"]], query: Float[torch.Tensor, "D"]
+    ) -> Float[torch.Tensor, "D"]:
         return functional_call(memory.memory_mlp, sample_weights, (query,)).predicted_values
 
     per_session_read = vmap(read_one, in_dims=(None, 0))
     return vmap(per_session_read, in_dims=(0, 0))(weights, queries.float())
 
 
-def indexed_chunk_parts(chunks, dim=0):
+def indexed_chunk_parts(
+    chunks: Shaped[torch.Tensor, "B N *remaining"], dim=0
+) -> tuple[Shaped[torch.Tensor, "B *remaining"], ...]:
     """Reproduce the old per-chunk indexing for split-once parity tests."""
     if dim != 1:
         raise ValueError("The memory loop splits only its chunk dimension")
@@ -64,19 +93,7 @@ class NeuralMemoryTests(unittest.TestCase):
             initial_momentum=0.8,
             initial_write_strength=0.2,
         )
-        self.inputs = torch.randn(2, 6, 4)
-
-    def _assert_states_close(self, actual, expected):
-        for field_name, expected_value in vars(expected).items():
-            actual_value = getattr(actual, field_name)
-            if isinstance(expected_value, dict):
-                self.assertEqual(actual_value.keys(), expected_value.keys())
-                for name, value in expected_value.items():
-                    torch.testing.assert_close(actual_value[name], value)
-            elif isinstance(expected_value, torch.Tensor):
-                torch.testing.assert_close(actual_value, expected_value)
-            else:
-                self.assertEqual(actual_value, expected_value)
+        self.inputs: Float[torch.Tensor, "2 6 4"] = torch.randn(2, 6, 4)
 
     def test_split_once_matches_indexing_outputs_states_and_delayed_gradients(self):
         for B, C in ((1, 1), (2, 1), (1, 3), (2, 3)):
@@ -87,9 +104,11 @@ class NeuralMemoryTests(unittest.TestCase):
                     if frozen_initial_weights:
                         memory.memory_mlp.requires_grad_(False)
                     reference = copy.deepcopy(memory)
-                    inputs = torch.randn(B, 11, 4, requires_grad=True)
-                    reference_inputs = inputs.detach().clone().requires_grad_(True)
-                    write_mask = torch.ones(B, 11, dtype=torch.bool)
+                    inputs: Float[torch.Tensor, "B 11 4"] = torch.randn(B, 11, 4, requires_grad=True)
+                    reference_inputs: Float[torch.Tensor, "B 11 4"] = (
+                        inputs.detach().clone().requires_grad_(True)
+                    )
+                    write_mask: Bool[torch.Tensor, "B 11"] = torch.ones(B, 11, dtype=torch.bool)
                     write_mask[:, 1::3] = False
 
                     output, state = memory(inputs, write_mask=write_mask)
@@ -98,7 +117,7 @@ class NeuralMemoryTests(unittest.TestCase):
                             reference_inputs, write_mask=write_mask
                         )
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
                     output[:, -1].square().mean().backward()
                     expected_output[:, -1].square().mean().backward()
@@ -114,20 +133,22 @@ class NeuralMemoryTests(unittest.TestCase):
                             self.assertIsNone(parameter.grad)
                             self.assertIsNone(expected_parameter.grad)
 
-    def test_chunk_four_and_eight_match_autograd_and_tokenwise_execution(self):
+    def test_chunked_writes_match_autograd_and_tokenwise_execution(self):
         for B in (1, 2):
-            for C in (4, 8):
+            for C in ((4, 8, 64) if B == 1 else (4, 8)):
                 with self.subTest(B=B, C=C):
                     memory = NeuralMemory(NeuralMemoryConfig(
                         dim=4, depth=2, conv_kernel_size=3, chunk_size=C,
                     )).train()
                     memory.memory_mlp.requires_grad_(False)
                     reference = copy.deepcopy(memory)
-                    reference._chunk_gradient = MethodType(always_vmap_gradient, reference)
+                    reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
                     S = 2 * C + 3  # Includes a trailing incomplete chunk.
-                    inputs = torch.randn(B, S, 4, requires_grad=True)
-                    reference_inputs = inputs.detach().clone().requires_grad_(True)
-                    mask = torch.ones(B, S, dtype=torch.bool)
+                    inputs: Float[torch.Tensor, "B S 4"] = torch.randn(B, S, 4, requires_grad=True)
+                    reference_inputs: Float[torch.Tensor, "B S 4"] = (
+                        inputs.detach().clone().requires_grad_(True)
+                    )
+                    mask: Bool[torch.Tensor, "B S"] = torch.ones(B, S, dtype=torch.bool)
                     mask[:, 1::3] = False
                     output, state = memory(inputs, write_mask=mask)
                     expected_outputs = []
@@ -143,7 +164,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         expected_outputs.append(token_output)
                     expected_output = torch.cat(expected_outputs, dim=1)
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
                     self.assertEqual(state.pending_count, 3)
                     output[:, -1].square().mean().backward()
                     expected_output[:, -1].square().mean().backward()
@@ -158,15 +179,15 @@ class NeuralMemoryTests(unittest.TestCase):
                         else:
                             self.assertIsNone(parameter.grad)
 
-    def test_chunk_four_and_eight_reads_do_not_use_future_writes(self):
-        for C in (4, 8):
+    def test_chunked_reads_do_not_use_future_writes(self):
+        for C in (4, 8, 64):
             with self.subTest(C=C), torch.inference_mode():
                 memory = NeuralMemory(NeuralMemoryConfig(
                     dim=4, depth=2, conv_kernel_size=3, chunk_size=C,
                 )).eval()
-                inputs = torch.randn(1, 2 * C + 3, 4)
+                inputs: Float[torch.Tensor, "1 2*C+3 4"] = torch.randn(1, 2 * C + 3, 4)
                 expected, _ = memory(inputs)
-                changed = inputs.clone()
+                changed: Float[torch.Tensor, "1 2*C+3 4"] = inputs.clone()
                 # Change a token within the first chunk, before its commit.
                 changed[:, C - 2] += 5
                 actual, _ = memory(changed)
@@ -177,9 +198,9 @@ class NeuralMemoryTests(unittest.TestCase):
             with self.subTest(B=B, C=C):
                 memory = NeuralMemory(NeuralMemoryConfig(dim=4, chunk_size=C)).train()
                 reference = copy.deepcopy(memory)
-                inputs = torch.randn(B, 11, 4, requires_grad=True)
-                reference_inputs = inputs.detach().clone().requires_grad_(True)
-                write_mask = torch.ones(B, 11, dtype=torch.bool)
+                inputs: Float[torch.Tensor, "B 11 4"] = torch.randn(B, 11, 4, requires_grad=True)
+                reference_inputs: Float[torch.Tensor, "B 11 4"] = inputs.detach().clone().requires_grad_(True)
+                write_mask: Bool[torch.Tensor, "B 11"] = torch.ones(B, 11, dtype=torch.bool)
                 write_mask[:, 2::3] = False
                 state = None
                 expected_state = None
@@ -199,7 +220,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         )
                     outputs.append(output)
                     expected_outputs.append(expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
                 output = torch.cat(outputs, dim=1)
                 expected_output = torch.cat(expected_outputs, dim=1)
@@ -219,8 +240,8 @@ class NeuralMemoryTests(unittest.TestCase):
                 with self.subTest(B=B, C=C, context=context.__name__):
                     memory = NeuralMemory(NeuralMemoryConfig(dim=4, chunk_size=C)).eval()
                     reference = copy.deepcopy(memory)
-                    inputs = torch.randn(B, 11, 4)
-                    write_mask = torch.ones(B, 11, dtype=torch.bool)
+                    inputs: Float[torch.Tensor, "B 11 4"] = torch.randn(B, 11, 4)
+                    write_mask: Bool[torch.Tensor, "B 11"] = torch.ones(B, 11, dtype=torch.bool)
                     write_mask[:, 1::3] = False
                     with context():
                         output, state = memory(inputs, write_mask=write_mask)
@@ -229,7 +250,7 @@ class NeuralMemoryTests(unittest.TestCase):
                                 inputs, write_mask=write_mask
                             )
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
     def test_batched_writes_and_reads_skip_vmap(self):
         memory = NeuralMemory(self.config).train()
@@ -240,11 +261,11 @@ class NeuralMemoryTests(unittest.TestCase):
                     name: torch.randn(B, D, D, requires_grad=True)
                     for name in dict(memory.memory_mlp.named_parameters())
                 }
-                keys = torch.randn(B, C, D, requires_grad=True)
-                values = torch.randn(B, C, D, requires_grad=True)
-                strength = torch.rand(B, C, requires_grad=True)
+                keys: Float[torch.Tensor, "B C D"] = torch.randn(B, C, D, requires_grad=True)
+                values: Float[torch.Tensor, "B C D"] = torch.randn(B, C, D, requires_grad=True)
+                strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, requires_grad=True)
                 with patch("torch.func.vmap", wraps=vmap) as mapped:
-                    actual = memory._chunk_gradient(weights, keys, values, strength)
+                    actual = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
                 self.assertEqual(mapped.call_count, 0)
                 reference = always_vmap_gradient(memory, weights, keys, values, strength)
                 for name in weights:
@@ -279,10 +300,10 @@ class NeuralMemoryTests(unittest.TestCase):
                 config = NeuralMemoryConfig(dim=4, chunk_size=C, conv_kernel_size=2)
                 memory = NeuralMemory(config).train()
                 reference = copy.deepcopy(memory)
-                reference._chunk_gradient = MethodType(always_vmap_gradient, reference)
-                inputs = torch.randn(B, 7, 4, requires_grad=True)
-                reference_inputs = inputs.detach().clone().requires_grad_(True)
-                write_mask = torch.ones(B, 7, dtype=torch.bool)
+                reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
+                inputs: Float[torch.Tensor, "B 7 4"] = torch.randn(B, 7, 4, requires_grad=True)
+                reference_inputs: Float[torch.Tensor, "B 7 4"] = inputs.detach().clone().requires_grad_(True)
+                write_mask: Bool[torch.Tensor, "B 7"] = torch.ones(B, 7, dtype=torch.bool)
                 write_mask[:, 1] = False
 
                 output, state = memory(inputs, write_mask=write_mask)
@@ -317,15 +338,15 @@ class NeuralMemoryTests(unittest.TestCase):
         for B in (1, 2):
             with self.subTest(B=B):
                 weights = memory.initial_state(B).weights
-                keys = torch.randn(B, 1, 4)
-                values = torch.randn(B, 1, 4)
-                strength = torch.rand(B, 1)
+                keys: Float[torch.Tensor, "B 1 4"] = torch.randn(B, 1, 4)
+                values: Float[torch.Tensor, "B 1 4"] = torch.randn(B, 1, 4)
+                strength: Float[torch.Tensor, "B 1"] = torch.rand(B, 1)
                 with (
                     patch("torch.autograd.grad", side_effect=AssertionError("No inner autograd")),
                     patch("torch.func.grad", side_effect=AssertionError("No inner func.grad")),
                     patch("torch.func.vmap", side_effect=AssertionError("No write vmap")),
                 ):
-                    gradients = memory._chunk_gradient(weights, keys, values, strength)
+                    gradients = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
                 for gradient in gradients.values():
                     self.assertEqual(gradient.shape, (B, 4, 4))
 
@@ -344,19 +365,21 @@ class NeuralMemoryTests(unittest.TestCase):
                         ).requires_grad_(True)
                         for layer_index in range(depth)
                     }
-                    keys = F.normalize(torch.randn(B, C, D, generator=generator), dim=-1)
-                    values = torch.randn(B, C, D, generator=generator)
-                    strength = torch.rand(B, C, generator=generator)
+                    keys: Float[torch.Tensor, "B C D"] = F.normalize(
+                        torch.randn(B, C, D, generator=generator), dim=-1
+                    )
+                    values: Float[torch.Tensor, "B C D"] = torch.randn(B, C, D, generator=generator)
+                    strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, generator=generator)
 
                     for write_pattern in ("unmasked", "partially_masked", "fully_masked"):
                         with self.subTest(D=D, depth=depth, B=B, C=C, writes=write_pattern):
-                            write_strength = strength.clone()
+                            write_strength: Float[torch.Tensor, "B C"] = strength.clone()
                             if write_pattern == "partially_masked":
                                 write_strength[:, 0] = 0
                             elif write_pattern == "fully_masked":
                                 write_strength.zero_()
 
-                            actual = memory._chunk_gradient(weights, keys, values, write_strength)
+                            actual = memory._chunk_gradient(weights, keys, values, write_strength).chunk_gradients
 
                             # Independent reference: ordinary Linear + SiLU and
                             # autograd, with neither the manual derivative nor vmap.
@@ -402,9 +425,9 @@ class NeuralMemoryTests(unittest.TestCase):
                 memory = NeuralMemory(NeuralMemoryConfig(dim=4, depth=depth, chunk_size=C)).train()
                 memory.memory_mlp.requires_grad_(False)
                 reference = copy.deepcopy(memory)
-                reference._chunk_gradient = MethodType(always_vmap_gradient, reference)
-                inputs = torch.randn(B, 7, 4, requires_grad=True)
-                reference_inputs = inputs.detach().clone().requires_grad_(True)
+                reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
+                inputs: Float[torch.Tensor, "B 7 4"] = torch.randn(B, 7, 4, requires_grad=True)
+                reference_inputs: Float[torch.Tensor, "B 7 4"] = inputs.detach().clone().requires_grad_(True)
                 initial_weights = memory.initial_state(B).weights
                 self.assertTrue(all(not weight.requires_grad for weight in initial_weights.values()))
 
@@ -432,8 +455,8 @@ class NeuralMemoryTests(unittest.TestCase):
     def test_explicit_eval_writes_under_no_grad(self):
         memory = NeuralMemory(NeuralMemoryConfig(dim=4, chunk_size=1)).eval()
         reference = copy.deepcopy(memory)
-        reference._chunk_gradient = MethodType(always_vmap_gradient, reference)
-        inputs = torch.randn(1, 7, 4)
+        reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
+        inputs: Float[torch.Tensor, "1 7 4"] = torch.randn(1, 7, 4)
         with torch.no_grad():
             initial_state = memory.initial_state(1)
             initial_requires_grad = {
@@ -453,13 +476,13 @@ class NeuralMemoryTests(unittest.TestCase):
                 with self.subTest(depth=depth, B=B, C=C):
                     memory = NeuralMemory(NeuralMemoryConfig(dim=4, depth=depth)).eval()
                     weights = memory.initial_state(B).weights
-                    keys = torch.randn(B, C, 4, requires_grad=True)
-                    values = torch.randn(B, C, 4, requires_grad=True)
-                    strength = torch.rand(B, C, requires_grad=True)
+                    keys: Float[torch.Tensor, "B C 4"] = torch.randn(B, C, 4, requires_grad=True)
+                    values: Float[torch.Tensor, "B C 4"] = torch.randn(B, C, 4, requires_grad=True)
+                    strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, requires_grad=True)
                     expected = always_vmap_gradient(memory, weights, keys, values, strength)
                     # Eval must not retain an inner write graph even if its caller
                     # has gradient recording enabled.
-                    actual = memory._chunk_gradient(weights, keys, values, strength)
+                    actual = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
                     for name in weights:
                         torch.testing.assert_close(actual[name], expected[name])
                         self.assertFalse(actual[name].requires_grad)
@@ -477,9 +500,9 @@ class NeuralMemoryTests(unittest.TestCase):
                         name: 0.1 * torch.randn_like(weight, requires_grad=True)
                         for name, weight in memory.initial_state(B).weights.items()
                     }
-                    keys = torch.randn(B, C, D, requires_grad=True)
-                    values = torch.randn(B, C, D, requires_grad=True)
-                    strength = torch.rand(B, C, requires_grad=True)
+                    keys: Float[torch.Tensor, "B C D"] = torch.randn(B, C, D, requires_grad=True)
+                    values: Float[torch.Tensor, "B C D"] = torch.randn(B, C, D, requires_grad=True)
+                    strength: Float[torch.Tensor, "B C"] = torch.rand(B, C, requires_grad=True)
 
                     expected = always_vmap_gradient(memory, weights, keys, values, strength)
                     expected_reads = always_vmap_read(memory, weights, keys)
@@ -488,7 +511,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         "forward",
                         wraps=memory.memory_mlp.forward,
                     ) as mlp_forward:
-                        actual = memory._chunk_gradient(weights, keys, values, strength)
+                        actual = memory._chunk_gradient(weights, keys, values, strength).chunk_gradients
                         actual_reads = memory.memory_mlp(keys.float(), weights=weights).predicted_values
                     self.assertEqual(mlp_forward.call_count, 2)
                     write_call, read_call = mlp_forward.call_args_list
@@ -529,7 +552,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         name: torch.randn_like(weight, requires_grad=True)
                         for name, weight in memory.initial_state(B).weights.items()
                     }
-                    keys = torch.randn(B, C, 4, requires_grad=True)
+                    keys: Float[torch.Tensor, "B C 4"] = torch.randn(B, C, 4, requires_grad=True)
                     result = memory.memory_mlp(
                         keys, weights=weights, return_intermediates=True
                     )
@@ -557,8 +580,8 @@ class NeuralMemoryTests(unittest.TestCase):
             with self.subTest(B=B, C=C):
                 memory = NeuralMemory(NeuralMemoryConfig(dim=4, chunk_size=C)).eval()
                 reference = copy.deepcopy(memory)
-                reference._chunk_gradient = MethodType(always_vmap_gradient, reference)
-                inputs = torch.randn(B, 7, 4)
+                reference._chunk_gradient = MethodType(always_vmap_chunk_gradient, reference)
+                inputs: Float[torch.Tensor, "B 7 4"] = torch.randn(B, 7, 4)
                 with torch.inference_mode():
                     output, state = memory(inputs)
                     expected_output, expected_state = reference(inputs)
@@ -604,7 +627,7 @@ class NeuralMemoryTests(unittest.TestCase):
     def test_split_calls_match_concatenated_call(self):
         full_memory = NeuralMemory(self.config).eval()
         split_memory = copy.deepcopy(full_memory).eval()
-        write_mask = torch.tensor(
+        write_mask: Bool[torch.Tensor, "2 5"] = torch.tensor(
             [
                 [True, False, True, True, False],
                 [True, True, False, True, True],
@@ -665,13 +688,13 @@ class NeuralMemoryTests(unittest.TestCase):
                 conv.weight.fill_(1)
             memory.memory_mlp.layers[0].weight.zero_()
 
-        inputs = torch.tensor([[[1.0, -0.5, 0.25]]])
+        inputs: Float[torch.Tensor, "1 1 3"] = torch.tensor([[[1.0, -0.5, 0.25]]])
         initial = memory.initial_state(1)
         query = torch.nn.functional.normalize(torch.nn.functional.silu(inputs[0, 0]), dim=-1)
         key = query
         value = torch.nn.functional.silu(inputs[0, 0])
         weight = initial.weights["layers.0.weight"][0].detach().clone().requires_grad_(True)
-        loss = torch.nn.functional.mse_loss(weight @ key, value)
+        loss: Float[torch.Tensor, ""] = torch.nn.functional.mse_loss(weight @ key, value)
         gradient, = torch.autograd.grad(loss, weight)
         expected_momentum = -config.initial_write_strength * gradient
         expected_weight = (
@@ -703,16 +726,16 @@ class NeuralMemoryTests(unittest.TestCase):
             memory.memory_mlp.layers[0].weight.zero_()
 
         state = memory.initial_state(1)
-        keys = torch.tensor([[[1.0], [2.0]]])
-        values = torch.tensor([[[0.5], [-0.25]]])
-        inputs = torch.tensor([[[0.1], [-0.2]]])
+        keys: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[1.0], [2.0]]])
+        values: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[0.5], [-0.25]]])
+        inputs: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[0.1], [-0.2]]])
 
         chunk_start = state.weights["layers.0.weight"][0].detach().clone()
         gradients = []
         for token_index in range(2):
             weight = chunk_start.clone().requires_grad_(True)
             prediction = weight @ keys[0, token_index]
-            loss = torch.nn.functional.mse_loss(
+            loss: Float[torch.Tensor, ""] = torch.nn.functional.mse_loss(
                 prediction, values[0, token_index]
             )
             gradient, = torch.autograd.grad(loss, weight)
@@ -723,7 +746,7 @@ class NeuralMemoryTests(unittest.TestCase):
             (1.0 - config.initial_forget) * chunk_start + expected_momentum
         )
 
-        write_mask = torch.ones(1, 2, dtype=torch.bool)
+        write_mask: Bool[torch.Tensor, "1 2"] = torch.ones(1, 2, dtype=torch.bool)
         updated = memory._update(state, inputs, keys, values, write_mask)
         torch.testing.assert_close(
             updated.weights["layers.0.weight"][0], expected_weight
@@ -748,10 +771,10 @@ class NeuralMemoryTests(unittest.TestCase):
             memory.memory_mlp.layers[0].weight.zero_()
 
         initial = memory.initial_state(1)
-        queries = torch.ones(1, 2, 1)
-        keys = torch.ones(1, 2, 1)
-        values = torch.tensor([[[1.0], [2.0]]])
-        inputs = torch.ones(1, 2, 1)
+        queries: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
+        keys: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
+        values: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[1.0], [2.0]]])
+        inputs: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
 
         output, _ = memory._process_chunk(
             initial,
@@ -765,8 +788,8 @@ class NeuralMemoryTests(unittest.TestCase):
 
         # W0 = 0 and the aggregated chunk update produces W_chunk = 1.5.
         # The first token reads W0; the boundary token reads W_chunk.
-        expected_reads = torch.tensor([[[0.0], [1.5]]])
-        token_update_reads = torch.tensor([[[0.5], [1.5]]])
+        expected_reads: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[0.0], [1.5]]])
+        token_update_reads: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[0.5], [1.5]]])
         torch.testing.assert_close(output, expected_reads)
         self.assertFalse(torch.equal(output, token_update_reads))
 
@@ -783,11 +806,11 @@ class NeuralMemoryTests(unittest.TestCase):
             memory.memory_mlp.layers[0].weight.zero_()
 
         initial = memory.initial_state(1)
-        queries = torch.ones(1, 2, 1)
-        keys = torch.ones(1, 2, 1)
-        values = torch.tensor([[[1.0], [2.0]]])
-        inputs = torch.ones(1, 2, 1)
-        write_mask = torch.tensor([[True, False]])
+        queries: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
+        keys: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
+        values: Float[torch.Tensor, "1 2 1"] = torch.tensor([[[1.0], [2.0]]])
+        inputs: Float[torch.Tensor, "1 2 1"] = torch.ones(1, 2, 1)
+        write_mask: Bool[torch.Tensor, "1 2"] = torch.tensor([[True, False]])
 
         output, updated = memory._process_chunk(
             initial,
@@ -800,7 +823,7 @@ class NeuralMemoryTests(unittest.TestCase):
         )
 
         # Only the first token contributes: -theta * grad = -0.25 * -2 = 0.5.
-        expected_weight = torch.tensor([[0.5]])
+        expected_weight: Float[torch.Tensor, "1 1"] = torch.tensor([[0.5]])
         torch.testing.assert_close(
             updated.weights["layers.0.weight"][0], expected_weight
         )

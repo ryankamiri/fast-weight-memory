@@ -7,8 +7,11 @@ from transformers.models.qwen3.configuration_qwen3 import Qwen3Config
 from transformers.models.qwen3.modeling_qwen3 import Qwen3DecoderLayer
 from transformers.utils.generic import TransformersKwargs
 
+from architectures.taal.qwen.lora import LoRALinear
 from architectures.taal.configuration import TaalLayerConfig
 from architectures.taal.layer import TaalLayer
+from architectures.taal.baselines import build_baseline
+from architectures.taal.gated_delta import GatedDeltaState
 from architectures.titans.state import NeuralMemoryState
 
 
@@ -19,24 +22,36 @@ class TaalQwen3DecoderLayer(Qwen3DecoderLayer):
         self,
         config: Qwen3Config,
         layer_idx: int,
-        taal_config: TaalLayerConfig,
+        taal_config: TaalLayerConfig | None,
     ):
-        if taal_config.model_dim != config.hidden_size:
+        if taal_config is not None and taal_config.model_dim != config.hidden_size:
             raise ValueError(
                 "taal_config.model_dim must equal the Qwen hidden size"
             )
         super().__init__(config, layer_idx)
-        self.taal = TaalLayer(taal_config)
+        if getattr(config, "lora_rank", 0):
+            for name in ("q_proj", "v_proj"):
+                original = getattr(self.self_attn, name)
+                setattr(self.self_attn, name, LoRALinear(
+                    original.in_features, original.out_features, config.lora_rank,
+                    config.lora_alpha, bias=original.bias is not None))
+        adapter_type = getattr(config, "adapter_type", "memory")
+        if adapter_type != "memory":
+            self.taal = build_baseline(config)
+        else:
+            if taal_config is None:
+                raise ValueError("Memory adapters require TaalLayerConfig")
+            self.taal = TaalLayer(taal_config)
 
     def forward_memory(
         self,
         hidden_states: Float[torch.Tensor, "B S D_model"],
-        memory_state: NeuralMemoryState | None = None,
+        memory_state: NeuralMemoryState | GatedDeltaState | None = None,
         write_mask: Bool[torch.Tensor, "B S"] | None = None,
         memory_read_scale: float = 1.0,
         prepend_memory_tokens: bool = True,
-    ) -> tuple[Float[torch.Tensor, "B S D_model"], NeuralMemoryState]:
-        """Keep torch.func.grad memory updates outside checkpoint saved-tensor hooks."""
+    ) -> tuple[Float[torch.Tensor, "B S D_model"], NeuralMemoryState | GatedDeltaState | None]:
+        """Run the explicit differentiable memory update and residual read."""
         return self.taal(
             hidden_states,
             state=memory_state,
@@ -94,12 +109,12 @@ class TaalQwen3DecoderLayer(Qwen3DecoderLayer):
             Float[torch.Tensor, "#B S D_head"],
         ]
         | None = None,
-        memory_state: NeuralMemoryState | None = None,
+        memory_state: NeuralMemoryState | GatedDeltaState | None = None,
         write_mask: Bool[torch.Tensor, "B S"] | None = None,
         memory_read_scale: float = 1.0,
         prepend_memory_tokens: bool = True,
         **kwargs: Unpack[TransformersKwargs],
-    ) -> tuple[Float[torch.Tensor, "B S D_model"], NeuralMemoryState]:
+    ) -> tuple[Float[torch.Tensor, "B S D_model"], NeuralMemoryState | GatedDeltaState | None]:
         # Memory changes the representation entering both the ordinary Qwen
         # residual path and attention. Its persistent tokens stay inside TaaL.
         hidden_states, next_memory_state = self.forward_memory(

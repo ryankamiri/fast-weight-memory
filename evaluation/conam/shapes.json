@@ -1,0 +1,50 @@
+{
+  "RULER-F-17408": {
+    "sha256": "f25f02e3e8252817cadcca4068077cc410a5b9d59c811cc5f7d5a9752aca6394",
+    "shapes": {
+      "0.initial.0": [
+        4,
+        256,
+        512
+      ],
+      "0.initial.1": [
+        4,
+        512,
+        256
+      ],
+      "0.lora.0.0.weight": [
+        128,
+        1024
+      ],
+      "qwen.0.0.weight": [
+        8,
+        1024
+      ],
+      "layers": 28
+    }
+  },
+  "BABILong-ObjectSlow-2736": {
+    "sha256": "d6500d97501a59932f317de68015d177624666d85c2316762f04d7f587b869c2",
+    "shapes": {
+      "0.initial.0": [
+        4,
+        256,
+        512
+      ],
+      "0.initial.1": [
+        4,
+        512,
+        256
+      ],
+      "0.lora.0.0.weight": [
+        128,
+        1024
+      ],
+      "qwen.0.0.weight": [
+        8,
+        1024
+      ],
+      "layers": 28
+    }
+  }
+}

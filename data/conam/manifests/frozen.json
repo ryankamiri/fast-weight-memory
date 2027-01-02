@@ -1,0 +1,132 @@
+{
+  "sources": {
+    "146_qwen3/tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "120_workshop_forks/ruler/scripts/data/synthetic/json/PaulGrahamEssays.json": "58e352531a80cef2d22c205dbebfbfd64a8afe55a32434de845f200718756c65",
+    "216_diversity/wordnet.zip": "cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59",
+    "211_words/vendor/wonderwords/assets/adjectivelist.txt": "66814d46b7e292c83e839d12fe2fa083c8f66779b14b294e1be4e1342c5d4131",
+    "211_words/vendor/wonderwords/assets/nounlist.txt": "0778f51872f2aa89e0745c0cc37471a13e3d2161a79fcfdc03b6390b10604a55"
+  },
+  "stories": {
+    "qa1/2k.json": "cddf9b77fae83ce4dc2b220468f5be4e6f7d5904ffb76c4f25c43fca4c8fd70c",
+    "qa1/1k.json": "58443a62e7e87daf04b27d34b8aaaf40f3decb4ba61e5cca44eca600d3635564",
+    "qa2/2k.json": "7b44a6e36d35ddf249c024665edb87df61d5b38f0c5d00c1dfd442f4ad47fecd",
+    "qa2/1k.json": "d6d2466dc26dafd9bdf249c45aba26caadbbe57bd3d03241ef096ff7daae53fa",
+    "qa3/2k.json": "af0b03c7d21a51353099e4b72793931a0d283352c3c7852f037ff03f6a0d07e3"
+  },
+  "metadata": {
+    "babilong_indices.json": "b31887bc01fc0c6a4330b5337956f409dc41f343b8aed6558e1e5e9f92350679",
+    "eligible_tokens.json": "80a005a76395078a9b2501877a959769614cef0b276b5a58717b7ef5f27584ee",
+    "noun_choices.json": "c923ae9845474c6b4b0fe6e333ac09c1a1fd05ef1aafd289a7c6f7456bb5d84a",
+    "ruler_sentences.json": "fdaf21637c4d3df980d4b8bc91d32edd99b56c0654a4a24b05b1e8a6cb1a3b4b"
+  },
+  "checkpoints": {
+    "RULER-F-17408": {
+      "sha256": "f25f02e3e8252817cadcca4068077cc410a5b9d59c811cc5f7d5a9752aca6394",
+      "datasets": [
+        "187_micro/panels.json",
+        "188_selection/tests.json",
+        "194_partners/data.json",
+        "196_identity/stream.json",
+        "197_curriculum/stream.json",
+        "199_scale/data.json",
+        "201_invariance/data.json",
+        "206_joint/data.json",
+        "209_ruler/data.json",
+        "211_words/words.json",
+        "212_replay/replay.json",
+        "213_specialists/stream.json",
+        "214_binding/stream.json",
+        "216_diversity/stream.json",
+        "217_nouns/stream.json",
+        "218_binding/stream.json",
+        "220_stress/stream.json",
+        "222_length/stream.json"
+      ]
+    },
+    "BABILong-ObjectSlow-2736": {
+      "sha256": "d6500d97501a59932f317de68015d177624666d85c2316762f04d7f587b869c2",
+      "datasets": [
+        "187_micro/panels.json",
+        "188_selection/tests.json",
+        "194_partners/data.json",
+        "196_identity/stream.json",
+        "197_curriculum/stream.json",
+        "199_scale/data.json",
+        "201_invariance/data.json",
+        "206_joint/data.json",
+        "209_ruler/data.json",
+        "211_words/words.json",
+        "212_replay/replay.json",
+        "213_specialists/stream.json",
+        "214_binding/stream.json",
+        "216_diversity/stream.json",
+        "217_nouns/stream.json",
+        "218_binding/stream.json",
+        "220_stress/stream.json",
+        "222_length/stream.json",
+        "227_mastery/stories.json",
+        "228_original/multi.json",
+        "228_original/stream.json"
+      ]
+    }
+  },
+  "training": {
+    "187_micro/panels.json": "5743833f4ff578b6277f5ead62407fd9034260cc4c6e84ebea6263cc72a40a36",
+    "188_selection/tests.json": "59faa49f7b56033e5ed70be7f00d04da6ba1959aa3578b19b86bd04ac7771a3d",
+    "194_partners/data.json": "cdc17a1bf648f8c96f8d11fb9592976b68aae0303234c04c4dc625a3572a7b44",
+    "196_identity/stream.json": "1e94c34a9f79ef60173d989619b8c975fad9d8b6f35d2aafa3982a529682c96e",
+    "197_curriculum/stream.json": "8028278c2a5182e0a7d270bb9035125680c253f014a73176a761983e50d9e95a",
+    "199_scale/data.json": "c4bcdb5f037d2bd4d3025edf09ed935b48ff6b46879632a46365405c17bee930",
+    "201_invariance/data.json": "3f4072207756273b4b123476dfe42bb774a6f41c1f6dd2c2e1546405481b6437",
+    "206_joint/data.json": "872464f0027d9570f7c697a4cf17a4522893e4ea3068f83ec9b033d56e5a493e",
+    "209_ruler/data.json": "0eb36dd2f4348538f9902c676ada2a3a5e65b0cfaef6076e081c1e5d3db52945",
+    "211_words/words.json": "bfcd4a08d79307f3da3b4c2c7dc5c41d6650b8fdc3681ffd43e1b4a43ba67a29",
+    "212_replay/replay.json": "76ab2ec7605cdc3590a60da414c5e29395cf0fda1878a7d010536b325e354353",
+    "213_specialists/stream.json": "3287f51df9dd44da1479aebb11838c4810b6cbd48350e49e5c387f2985e5e083",
+    "214_binding/stream.json": "fd3f4e530c15714a7a1235b42d72f2c62a9eb92f53f4c7990eaec6baca8d4d31",
+    "216_diversity/stream.json": "59387714447e51e52583c68b0b658a42478b7d02b6fe43189d27ccc8e7fb2bc0",
+    "217_nouns/stream.json": "db7505b27a844bacea83cff7586d697bb791ee984524b88aaf3842b02e591f1e",
+    "218_binding/stream.json": "6fbad3d6450f0be18735d3392765d7b6b342919e1f5f390613f5f2bf1a8e23b3",
+    "220_stress/stream.json": "ec617d9dfc0dfa831b8c86fc43c3c8b3cf83078ab42ba0a6ac00c2ceeccc53c6",
+    "222_length/stream.json": "708dc226688204f041eb025270e82bc754f953fcf4bfccbe165897de7c24a7f6",
+    "227_mastery/stories.json": "b6d0d7d60d0412f7503d541077281241f7d86fb75dc298a371c9f54cc876d198",
+    "228_original/multi.json": "6d0ad84f5b606c5c406741f982d73569d5de938565dba7cf378f8030580ac8ef",
+    "228_original/stream.json": "f5d636b762361080e15566232483fbd566701a13b872b87bca44ac02f9b4e47e"
+  },
+  "evaluation": {
+    "223_confirmation/stream.json": "f56b4184468a1ce6c447530444e06e556a9ea8c3d8819b39a89259a4cad8573a",
+    "224_frozen/stream.json": "880ae6315e2c7cc78faa375e6358fd420d97a8836bdfe57e3a76fe4196bf67f0",
+    "242_group4/reserve.json": "9a00bbbee302966f81141594dc3d51f5c9352d07acf93be0168538bfa054766d",
+    "263_frozen_comparators/locked.gz": "309219b79cd6e1907ad3606f927dca04f099c0142b6fe390d0c6a1618bc1ccb4"
+  },
+  "comparators": {
+    "263_frozen_comparators/SWA.gz": "9897251815b8908b9ec52d0620c654b94e01509dbed79c8c7cdb0bda9472869b",
+    "263_frozen_comparators/hybrid.gz": "209e544e9d5f0d9221fe957560edfcf8499872e787e135808cfedee7b5a82208",
+    "263_frozen_comparators/pure.gz": "bfeafe19e16d2980120bf32fa36f3db4171923217d0bd174d67d288f13bf2ff6",
+    "264_gated_delta_extrapolation/pure.gz": "36ee581c559cdb0ad1f660bbcf8c53f53c54492203f014ab6206ef4571783c40"
+  },
+  "tokenizers": {
+    "263_frozen_comparators/SWA.tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "263_frozen_comparators/hybrid.tokenizer.json": "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927",
+    "263_frozen_comparators/pure.tokenizer.json": "1d5b9634c23bdd4540f633d327120e1fa4b57a2a723a56d7a92debfc4d15c061"
+  },
+  "intermediate": {
+    "191_decode/data.json": "ca96f0e6d30d053c98a1378811d282b5957d6315c17dcc6640a8f78dd894d169",
+    "193_scale/data.json": "7c0f35954c8cedb35d9e44199024d8a8dbc319ec38943f2e4dfabc52e6f8e2ed",
+    "198_confirm/data.json": "1a30899cc0805d5b14227d98dd13ed6f0ddb4fa0a01d39ea54ee2f1cbc8330e6",
+    "215_familiarity/stream.json": "ddb0e83adfa7616e839f742f4ba5ec8dd6036f4be9eaee05ee7f04a08c3169ae",
+    "216_diversity/worddev.json": "120209719ac9fafba1c660f90d4994d20a5de662812f582bcd6b6bf3fbea0216",
+    "217_nouns/worddev.json": "46b5266e290e8d172519b6ff1c288fab4f564c1c53a835ca070d86d9af83c5b4",
+    "221_extrapolation/reserved.json": "b2becfcd39ddd9dcfa8d6e3d279c2d6ad6fd847a7fc9910c4d71eaeed83d9dbe",
+    "221_extrapolation/stream.json": "f05b6aa02d15a3f33296ac7e7232f9753d44d13fe9505b753d824aee156d0805",
+    "222_length/layouts.json": "728e03a684c28c4f4c35ecfdd4b0c721f48f57577893ed83996ece18fa435b4e",
+    "223_confirmation/all.json": "1a2499347d7abca631c58908d9404696075b7e50cadbd2e82b965fcf0f5a5c0f",
+    "223_confirmation/dev4.json": "1ccc07f76ca88cc1261e2a6025134f8a4b3d0054a5fdff0dae5d166673e00b3d",
+    "223_confirmation/final.json": "eb7332a0e181645911f266b699212d94b3a474c356238d50e339e2f6b2bc069c",
+    "223_confirmation/reserved-edits.json": "573cbb983f0713c9e2707663d3cbe75147ceb82a3ac2802e356fcfe7cb013a6f",
+    "223_confirmation/reserved.json": "a17de6868027a94c6c538e47482c270c6a864007adbaa47f9cbec33d03827a7d",
+    "223_confirmation/sealed.json": "b07da7b3c9db7561e7fd826d0a835cd87b39133844a34f51c2e278f42ff209e1",
+    "224_frozen/reserved.json": "9c17b49a5170f8e763a254004ae64b79dedda77ecaca08b0f170e70c7e3bdc36",
+    "224_frozen/sealed.json": "84985f50e95cdb0a3e5d9481408cb48a979c2112c3134ac58535a646495aa0ee"
+  }
+}

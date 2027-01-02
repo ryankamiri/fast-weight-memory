@@ -1,7 +1,7 @@
 import unittest
 
 import torch
-from jaxtyping import TypeCheckError
+from jaxtyping import Int, TypeCheckError
 
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from architectures.ttcd.qwen.model import TTCDQwen3Model
@@ -26,7 +26,7 @@ class PrefillTests(unittest.TestCase):
             mlp.student_conv.weight.normal_(std=0.2)
             mlp.W_proj.normal_(std=0.2)
             mlp.beta_proj.normal_(std=0.2)
-        self.ids = torch.randint(0, 40, (2, 25))
+        self.ids: Int[torch.Tensor, "2 25"] = torch.randint(0, 40, (2, 25))
 
     def assert_states_close(self, actual, expected):
         self.assertEqual(actual.tokens_seen, expected.tokens_seen)

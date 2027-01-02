@@ -5,7 +5,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from beartype import beartype
-from jaxtyping import Float, jaxtyped
+from jaxtyping import Float, Float32, jaxtyped
 from transformers.models.qwen3.modeling_qwen3 import Qwen3MLP
 
 from architectures.shared.causal_conv import CausalDepthwiseConv1d
@@ -43,8 +43,12 @@ class TTCDQwen3MLP(Qwen3MLP):
         self.normalize_student_features = normalize_student_features
 
         if is_fast_weight_layer:
-            self.W_proj = nn.Parameter(torch.empty(self.hidden_size, self.hidden_size)) if use_projection else None
-            self.beta_proj = nn.Parameter(torch.empty(self.hidden_size)) if dynamic_beta else None
+            self.W_proj: Float[torch.Tensor, "d_model d_model"] | None = (
+                nn.Parameter(torch.empty(self.hidden_size, self.hidden_size)) if use_projection else None
+            )
+            self.beta_proj: Float[torch.Tensor, "d_model"] | None = (
+                nn.Parameter(torch.empty(self.hidden_size)) if dynamic_beta else None
+            )
             self.teacher_conv = CausalDepthwiseConv1d(
                 self.intermediate_size, conv_kernel_size
             ) if use_conv else None
@@ -81,7 +85,7 @@ class TTCDQwen3MLP(Qwen3MLP):
         self._fast_weight_read_scale = float(value)
 
     @property
-    def W_base(self):
+    def W_base(self) -> Float[torch.Tensor, "d_model d_mlp"]:
         """Alias the pretrained down projection without duplicating parameters."""
         return self.down_proj.weight
 
@@ -152,8 +156,8 @@ class TTCDQwen3MLP(Qwen3MLP):
                 # [B, S_chunk, d_model] @ [d_model, d_model] -> [B, S_chunk, d_model].
                 correction = correction @ self.W_proj
             # Scale each token's output correction by its learned write gate beta.
-            r = (beta[:, start:end] * correction).float()
-            k = z_student_hat
+            r: Float32[torch.Tensor, "B S_chunk d_model"] = (beta[:, start:end] * correction).float()
+            k: Float[torch.Tensor, "B S_chunk d_mlp"] = z_student_hat
             if self.normalize_student_features:
                 k = F.normalize(k, p=2, dim=-1, eps=1e-6)
             k = k.float()
@@ -161,7 +165,7 @@ class TTCDQwen3MLP(Qwen3MLP):
             state.pending_k = k if state.pending_k is None else torch.cat((state.pending_k, k), dim=1)
 
             if state.pending_count == self.chunk_size:
-                delta = self.lr * (
+                delta: Float[torch.Tensor, "B d_model d_mlp"] = self.lr * (
                     state.pending_r.transpose(1, 2) @ state.pending_k
                 )
                 state.W_fast = state.W_fast + delta

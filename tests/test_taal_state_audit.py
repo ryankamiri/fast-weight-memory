@@ -15,6 +15,7 @@ from evaluation.taal.state_audit import (
     select_memory_session,
     split_episode,
     summarize,
+    swap_sources,
 )
 
 
@@ -45,25 +46,24 @@ class TaalStateAuditTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         launcher = (
             root
-            / "evaluation/sbatch/taal/fs_qwen_delayed_recall_state_audit.sbatch"
+            / "evaluation/legacy/sbatch/taal/fs_qwen_delayed_recall_state_audit.sbatch"
         ).read_text()
 
         self.assertIn("#SBATCH --gres=gpu:a100:1", launcher)
         self.assertIn("-m evaluation.taal.state_audit", launcher)
         self.assertIn(
-            "--config evaluation/configs/taal/delayed_recall_state_audit.yaml",
+            "--config evaluation/legacy/configs/taal/delayed_recall_state_audit.yaml",
             launcher,
         )
         self.assertIn('--checkpoint "$1"', launcher)
         self.assertIn("output/taal/pilot-1b-${SLURM_JOB_ID}", launcher)
 
-    def test_scores_only_audit_preserves_selection_and_all_controls(self):
-        folder = Path(__file__).resolve().parents[1] / "evaluation/configs/taal"
+    def test_trace_audit_preserves_selection_and_all_controls(self):
+        folder = Path(__file__).resolve().parents[1] / "evaluation/legacy/configs/taal"
         original = yaml.safe_load((folder / "delayed_recall_state_audit.yaml").read_text())
         scores = yaml.safe_load((folder / "delayed_recall_state_audit_scores.yaml").read_text())
         self.assertTrue(original["save_traces"])
-        self.assertFalse(scores["save_traces"])
-        original["save_traces"] = False
+        self.assertTrue(scores["save_traces"])
         self.assertEqual(scores, original)
         self.assertEqual((scores["dataset"]["start"], scores["dataset"]["end"]), (0, 64))
 
@@ -206,6 +206,27 @@ class TaalStateAuditTests(unittest.TestCase):
                 "conditions": ["no_bridge"],
                 "query_variants": ["exact"],
             })
+
+    def test_conflict_swap_uses_opposing_answer_in_same_record(self):
+        examples = [
+            {
+                "example_id": f"conflict-{group}-{variant}",
+                "record_name": f"Record {group}",
+                "target_token_id": 2 * group + variant,
+            }
+            for group in range(2)
+            for variant in range(2)
+        ]
+        donors = swap_sources(examples, "record_name")
+        self.assertEqual(donors["conflict-0-0"]["example_id"], "conflict-0-1")
+        self.assertEqual(donors["conflict-0-1"]["example_id"], "conflict-0-0")
+        self.assertEqual(donors["conflict-1-1"]["example_id"], "conflict-1-0")
+        self.assertEqual(
+            swap_sources(examples, None)["conflict-0-1"]["example_id"],
+            "conflict-1-0",
+        )
+        with self.assertRaisesRegex(ValueError, "exactly two"):
+            swap_sources(examples[:3], "record_name")
 
     def test_summary_reports_paired_condition_effects(self):
         def row(example, condition, correct, log_probability, choice=7):

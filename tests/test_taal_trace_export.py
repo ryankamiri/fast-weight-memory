@@ -4,12 +4,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from jaxtyping import Float, Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.taal.trace_contract import TraceComparison, TraceEpisode, TraceToken
-from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder
+from evaluation.taal.trace_export import (
+    TaalTraceExporter,
+    TaalTraceRecorder,
+    trace_greedy_prediction,
+)
 
 
 class TaalTraceExportTests(unittest.TestCase):
@@ -42,7 +47,7 @@ class TaalTraceExportTests(unittest.TestCase):
         with torch.no_grad():
             for layer in model.model.layers:
                 layer.taal.residual_gate.fill_(0.7)
-        ids = torch.tensor([[1, 2, 3, 4, 5]])
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
         baseline = model.prefill(ids, execution_block_size=3, memory_read_scale=1.0)
 
         recorder = TaalTraceRecorder(model, layers=[0, 1], token_count=5)
@@ -73,7 +78,7 @@ class TaalTraceExportTests(unittest.TestCase):
     def test_masked_write_is_zero_but_state_can_still_move(self):
         torch.manual_seed(92)
         model = self.model()
-        ids = torch.tensor([[1, 2, 3]])
+        ids: Int[torch.Tensor, "1 3"] = torch.tensor([[1, 2, 3]])
         recorder = TaalTraceRecorder(model, layers=[0], token_count=3)
         with recorder:
             model.prefill(
@@ -88,6 +93,63 @@ class TaalTraceExportTests(unittest.TestCase):
         self.assertEqual(masked.write_strength, 0)
         self.assertTrue(all(event.injected_norm == 0 for event in recorder.reads))
         self.assertTrue(all(not event.enabled for event in recorder.reads))
+
+    @torch.inference_mode()
+    def test_chunked_trace_preserves_outputs_and_marks_boundary(self):
+        torch.manual_seed(94)
+        model = self.model(memory_chunk_size=4)
+        ids: Int[torch.Tensor, "1 5"] = torch.tensor([[1, 2, 3, 4, 5]])
+        baseline = model.prefill(ids, execution_block_size=3)
+
+        recorder = TaalTraceRecorder(model, layers=[0], token_count=5)
+        with recorder:
+            traced = model.prefill(ids, execution_block_size=3)
+
+        torch.testing.assert_close(traced.logits, baseline.logits, atol=0, rtol=0)
+        for name, weight in baseline.state.memory_states[0].weights.items():
+            torch.testing.assert_close(
+                traced.state.memory_states[0].weights[name], weight, atol=0, rtol=0
+            )
+        self.assertEqual(len(recorder.writes), 7)
+        self.assertEqual(len(recorder.reads), 5)
+        self.assertEqual([event.position for event in recorder.writes], [
+            None, None, 0, 1, 2, 3, 4,
+        ])
+        self.assertEqual([event.chunk_boundary for event in recorder.writes], [
+            False, False, False, True, False, False, False,
+        ])
+        self.assertEqual([event.state_timing for event in recorder.reads], [
+            "pre-write", "post-write", "pre-write", "pre-write", "pre-write",
+        ])
+        self.assertEqual(recorder.writes[0].net_weight_change_norm, 0)
+        self.assertGreater(recorder.writes[3].net_weight_change_norm, 0)
+        self.assertIsNone(recorder.writes[3].other_movement_norm)
+        self.assertEqual(recorder.internal_prefixes[0].net_weight_change_norm, 0)
+
+    @torch.inference_mode()
+    def test_token_gradients_sum_to_chunk_gradient(self):
+        torch.manual_seed(95)
+        memory = self.model(memory_chunk_size=4).model.layers[0].taal.neural_memory
+        weights = memory.initial_state(1).weights
+        keys: Float[torch.Tensor, "1 4 D"] = torch.randn(1, 4, memory.config.dim)
+        values: Float[torch.Tensor, "1 4 D"] = torch.randn_like(keys)
+        strength: Float[torch.Tensor, "1 4"] = torch.rand(1, 4)
+        untraced = memory._chunk_gradient(weights, keys, values, strength)
+        result = memory._chunk_gradient(
+            weights, keys, values, strength, trace_tokens=True
+        )
+        self.assertIsNone(untraced.token_gradients)
+        self.assertIsNotNone(result.token_gradients)
+        for name in result.chunk_gradients:
+            torch.testing.assert_close(
+                untraced.chunk_gradients[name], result.chunk_gradients[name]
+            )
+            torch.testing.assert_close(
+                result.token_gradients[name].sum(dim=1),
+                result.chunk_gradients[name],
+                atol=1e-6,
+                rtol=1e-5,
+            )
 
     def test_export_round_trip_and_contract_rejects_unaligned_event(self):
         torch.manual_seed(93)
@@ -146,10 +208,40 @@ class TaalTraceExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "absent visible token"):
             episode.to_dict()
 
-    def test_rejects_non_unit_memory_chunks(self):
+    def test_accepts_non_unit_memory_chunks(self):
         model = self.model(memory_chunk_size=2)
-        with self.assertRaisesRegex(ValueError, "memory_chunk_size=1"):
-            TaalTraceRecorder(model, layers=[0], token_count=2)
+        recorder = TaalTraceRecorder(model, layers=[0], token_count=2)
+        self.assertEqual(recorder.recorders[0].chunk_size, 2)
+
+    @torch.inference_mode()
+    def test_greedy_prediction_replay_records_events_after_scoring(self):
+        model = self.model()
+        prompt = model.prefill(torch.tensor([[1, 2, 3]]), execution_block_size=2)
+        chosen = int(prompt.logits[0, -1].argmax().item())
+
+        class Tokenizer:
+            @staticmethod
+            def decode(ids, **_kwargs):
+                return f" token-{ids[0]}"
+
+        traced = trace_greedy_prediction(
+            model,
+            Tokenizer(),
+            token_id=chosen,
+            position=3,
+            state=prompt.state,
+            layers=[0, 1],
+            memory_read_scale=1.0,
+        )
+        self.assertEqual(traced.token.position, 3)
+        self.assertEqual(traced.token.phase, "generated")
+        self.assertEqual(traced.token.token_id, chosen)
+        self.assertEqual(traced.token.text, f" token-{chosen}")
+        self.assertEqual({event.position for event in traced.writes}, {3})
+        self.assertEqual({event.position for event in traced.reads}, {3})
+        self.assertEqual(len(traced.writes), 2)
+        self.assertEqual(len(traced.reads), 2)
+        self.assertEqual(traced.internal_prefixes, [])
 
     @torch.inference_mode()
     def test_resumed_query_keeps_absolute_positions_without_repeating_prefix(self):

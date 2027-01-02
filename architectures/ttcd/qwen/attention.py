@@ -69,6 +69,8 @@ class TTCDQwen3Attention(Qwen3Attention):
         query: Float[torch.Tensor, "B h_q S d_head"] = self.q_norm(self.q_proj(hidden_states).view(B, S, h_q, d_head)).transpose(1, 2)
         key: Float[torch.Tensor, "B h_kv S d_head"] = self.k_norm(self.k_proj(hidden_states).view(B, S, h_kv, d_head)).transpose(1, 2)
         value: Float[torch.Tensor, "B h_kv S d_head"] = self.v_proj(hidden_states).view(B, S, h_kv, d_head).transpose(1, 2)
+        cos: Float[torch.Tensor, "#B S d_head"]
+        sin: Float[torch.Tensor, "#B S d_head"]
         cos, sin = position_embeddings
         query, key = apply_rotary_pos_emb(query, key, cos, sin)
 
@@ -84,6 +86,8 @@ class TTCDQwen3Attention(Qwen3Attention):
             )
         if not self.is_fast_weight_layer:
             interface = eager_attention_forward if self.config._attn_implementation == "eager" else ALL_ATTENTION_FUNCTIONS[self.config._attn_implementation]
+            output: Float[torch.Tensor, "B S h_q d_head"]
+            weights: Float[torch.Tensor, "B h_q S S_kv"] | None
             output, weights = interface(
                 self, query, key, value, teacher_attention_mask,
                 dropout=self.attention_dropout if self.training else 0.0,
@@ -96,7 +100,8 @@ class TTCDQwen3Attention(Qwen3Attention):
         assert isinstance(query, Float[torch.Tensor, "B h_q S d_head"])
         assert isinstance(key, Float[torch.Tensor, "B h_kv S_kv d_head"])
         assert isinstance(value, Float[torch.Tensor, "B h_kv S_kv d_head"])
-        teacher_output, _ = sdpa_attention_forward(
+        teacher_heads: Float[torch.Tensor, "B S h_q d_head"]
+        teacher_heads, _ = sdpa_attention_forward(
             self, 
             query, 
             key, 
@@ -107,8 +112,9 @@ class TTCDQwen3Attention(Qwen3Attention):
             is_causal=False,
         )
         if fast_weight_read_scale == 0:
-            return self.o_proj(teacher_output.reshape(B, S, h_q * d_head).contiguous()), None
-        student_output, _ = sdpa_attention_forward(
+            return self.o_proj(teacher_heads.reshape(B, S, h_q * d_head).contiguous()), None
+        student_heads: Float[torch.Tensor, "B S h_q d_head"]
+        student_heads, _ = sdpa_attention_forward(
             self, 
             query, 
             key, 
@@ -119,6 +125,10 @@ class TTCDQwen3Attention(Qwen3Attention):
             is_causal=False,
         )
         
-        teacher_output = self.o_proj(teacher_output.reshape(B, S, h_q * d_head).contiguous())
-        student_output = self.o_proj(student_output.reshape(B, S, h_q * d_head).contiguous())
+        teacher_output: Float[torch.Tensor, "B S d_model"] = self.o_proj(
+            teacher_heads.reshape(B, S, h_q * d_head).contiguous()
+        )
+        student_output: Float[torch.Tensor, "B S d_model"] = self.o_proj(
+            student_heads.reshape(B, S, h_q * d_head).contiguous()
+        )
         return (teacher_output, student_output), None

@@ -74,6 +74,7 @@ class TTCDQwen3DecoderLayer(GradientCheckpointingLayer):
 
         residual: Float[torch.Tensor, "B S d_model"] = hidden_states
         hidden_states = self.input_layernorm(hidden_states)
+        attention_output: Float[torch.Tensor, "B S d_model"] | tuple[Float[torch.Tensor, "B S d_model"], Float[torch.Tensor, "B S d_model"]]
         attention_output, _ = self.self_attn(
             hidden_states=hidden_states,
             position_embeddings=position_embeddings,
@@ -94,12 +95,15 @@ class TTCDQwen3DecoderLayer(GradientCheckpointingLayer):
             return residual + hidden_states
 
         if self.mlp.fast_weight_read_scale == 0:
-            teacher_residual = residual + attention_output
+            teacher_residual: Float[torch.Tensor, "B S d_model"] = residual + attention_output
+            mlp_output: Float[torch.Tensor, "B S d_model"]
             mlp_output, next_state = self.mlp(
                 self.post_attention_layernorm(teacher_residual), state=state,
             )
             return teacher_residual + mlp_output, next_state
 
+        teacher_attention: Float[torch.Tensor, "B S d_model"]
+        student_attention: Float[torch.Tensor, "B S d_model"]
         teacher_attention, student_attention = attention_output
         teacher_residual: Float[torch.Tensor, "B S d_model"] = residual + teacher_attention
         student_residual: Float[torch.Tensor, "B S d_model"] = residual + student_attention

@@ -24,8 +24,11 @@ class WriteEvent:
     proposed_write_norm: float
     previous_weight_norm: float
     net_weight_change_norm: float
-    other_movement_norm: float
+    other_movement_norm: float | None
     write_to_net_alignment: float | None
+    chunk_size: int = 1
+    chunk_boundary: bool = True
+    updates_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -39,7 +42,7 @@ class ReadEvent:
     injected_norm: float
     incoming_norm: float
     relative_injection: float | None
-    state_timing: Literal["post-write"] = "post-write"
+    state_timing: Literal["pre-write", "post-write", "substituted"] = "post-write"
 
 
 @dataclass(frozen=True)
@@ -57,8 +60,8 @@ class TraceComparison:
     example_id: str
     baseline_condition: str
     variant_condition: str
-    intervention: Literal["read_scale", "memory_state"]
-    scope: Literal["whole_query"]
+    intervention: Literal["read_scale", "memory_state", "memory_read"]
+    scope: Literal["whole_query", "prediction_token"]
     identical_text_prefix: bool
     same_starting_kv: bool
     same_starting_memory: bool

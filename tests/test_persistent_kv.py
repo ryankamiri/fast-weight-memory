@@ -1,6 +1,7 @@
 import copy
 import unittest
 
+from jaxtyping import Bool, Float, Int
 import torch
 
 from architectures.shared.qwen.cache import SlidingWindowKVCache
@@ -11,8 +12,8 @@ from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 class PersistentKVTests(unittest.TestCase):
     def test_persistence_budget_is_cumulative_and_rejection_is_atomic(self):
         cache = SlidingWindowKVCache(1, 2, max_persistent_kv_tokens=2)
-        x = torch.ones(1, 1, 3, 1)
-        positions = torch.arange(3)
+        x: Float[torch.Tensor, "1 1 3 1"] = torch.ones(1, 1, 3, 1)
+        positions: Int[torch.Tensor, "3"] = torch.arange(3)
         cache.register_persistent(
             positions,
             torch.tensor([True, True, False]),
@@ -40,7 +41,7 @@ class PersistentKVTests(unittest.TestCase):
 
     def test_zero_and_invalid_budgets(self):
         cache = SlidingWindowKVCache(1, 2, max_persistent_kv_tokens=0)
-        x = torch.ones(1, 1, 1, 1)
+        x: Float[torch.Tensor, "1 1 1 1"] = torch.ones(1, 1, 1, 1)
         cache.update(x, x, 0)
         with self.assertRaisesRegex(ValueError, "max_persistent_kv_tokens=0"):
             cache.register_persistent(
@@ -65,7 +66,7 @@ class PersistentKVTests(unittest.TestCase):
     def test_prefill_rejects_over_budget_before_updating_state(self):
         model = self.model([])
         model.config.max_persistent_kv_tokens = 2
-        ids = torch.ones(1, 4, dtype=torch.long)
+        ids: Int[torch.Tensor, "1 4"] = torch.ones(1, 4, dtype=torch.long)
         result = model.prefill(ids, 2, persistent_mask=torch.tensor([True, False, False, False]))
         with self.assertRaisesRegex(ValueError, "max_persistent_kv_tokens=2"):
             model.prefill(ids, 1, state=result.state, persistent_mask=torch.ones(4, dtype=torch.bool))
@@ -88,9 +89,11 @@ class PersistentKVTests(unittest.TestCase):
     def test_cache_owns_flags_and_positions_after_eviction(self):
         for window in (1, 4):
             cache = SlidingWindowKVCache(1, window)
-            x = torch.arange(8).float().reshape(1, 1, 8, 1)
-            persistent = torch.tensor([True, True, False, False, False, True, False, False])
-            positions = torch.arange(8)
+            x: Float[torch.Tensor, "1 1 8 1"] = torch.arange(8).float().reshape(1, 1, 8, 1)
+            persistent: Bool[torch.Tensor, "8"] = torch.tensor(
+                [True, True, False, False, False, True, False, False]
+            )
+            positions: Int[torch.Tensor, "8"] = torch.arange(8)
             cache.register_persistent(positions, persistent)
             full, _ = cache.update(
                 x,
@@ -100,7 +103,9 @@ class PersistentKVTests(unittest.TestCase):
             )
             torch.testing.assert_close(full, x)
             layer = cache.layers[0]
-            expected = torch.arange(8)[persistent | (torch.arange(8) >= 8 - (window - 1))]
+            expected: Int[torch.Tensor, "S_retained"] = torch.arange(8)[
+                persistent | (torch.arange(8) >= 8 - (window - 1))
+            ]
             torch.testing.assert_close(layer.positions, expected)
             torch.testing.assert_close(layer.keys.flatten(), expected.float())
             torch.testing.assert_close(layer.values.flatten(), expected.float() + 100)
@@ -117,8 +122,10 @@ class PersistentKVTests(unittest.TestCase):
 
     def test_persistent_keys_are_visible_but_never_future_visible(self):
         model = self.model([0]).model
-        positions = torch.arange(8)
-        persistent = torch.tensor([True, False, False, False, False, False, False, True])
+        positions: Int[torch.Tensor, "8"] = torch.arange(8)
+        persistent: Bool[torch.Tensor, "8"] = torch.tensor(
+            [True, False, False, False, False, False, False, True]
+        )
         masks = model._prepare_masks(None, torch.zeros(1, 8, 24), positions, positions, persistent)
         for name, window in (("teacher", 4), ("student", 2)):
             expected = (positions[:, None] >= positions[None, :]) & (
@@ -130,8 +137,8 @@ class PersistentKVTests(unittest.TestCase):
         model = self.model([0]).train()
         checked = copy.deepcopy(model)
         checked.gradient_checkpointing_enable()
-        ids = torch.randint(0, 40, (1, 9))
-        persistent = torch.arange(9) < 2
+        ids: Int[torch.Tensor, "1 9"] = torch.randint(0, 40, (1, 9))
+        persistent: Bool[torch.Tensor, "9"] = torch.arange(9) < 2
         outputs = []
         for candidate in (model, checked):
             output = candidate(ids, persistent_mask=persistent)
@@ -144,7 +151,7 @@ class PersistentKVTests(unittest.TestCase):
 
     def test_invalid_ingestion_flags_do_not_mutate_cache(self):
         cache = SlidingWindowKVCache(1, 3)
-        x = torch.ones(1, 1, 2, 1)
+        x: Float[torch.Tensor, "1 1 2 1"] = torch.ones(1, 1, 2, 1)
         for flags in (torch.ones(2), torch.ones(3, dtype=torch.bool)):
             with self.assertRaisesRegex(ValueError, "persistent_mask"):
                 cache.register_persistent(torch.arange(2), flags)
@@ -154,7 +161,7 @@ class PersistentKVTests(unittest.TestCase):
 
     def test_cannot_retroactively_mark_processed_kv_persistent(self):
         cache = SlidingWindowKVCache(1, 3)
-        x = torch.ones(1, 1, 4, 1)
+        x: Float[torch.Tensor, "1 1 4 1"] = torch.ones(1, 1, 4, 1)
         cache.update(x, x, 0)
         with self.assertRaisesRegex(ValueError, "retroactively persist"):
             cache.register_persistent(
@@ -170,8 +177,8 @@ class PersistentKVTests(unittest.TestCase):
         for fast_layers in ([], [0]):
             for backend in ("eager", "sdpa"):
                 model = self.model(fast_layers, backend)
-                ids = torch.randint(0, 40, (2, 15))
-                persistent = torch.zeros(15, dtype=torch.bool)
+                ids: Int[torch.Tensor, "2 15"] = torch.randint(0, 40, (2, 15))
+                persistent: Bool[torch.Tensor, "15"] = torch.zeros(15, dtype=torch.bool)
                 persistent[:5] = True
                 persistent[7] = True
                 reference = model(ids, persistent_mask=persistent).logits
@@ -182,14 +189,14 @@ class PersistentKVTests(unittest.TestCase):
                         result = model(ids[:, position:position + 1], state=result.state, use_cache=True)
                         torch.testing.assert_close(result.logits, reference[:, position:position + 1], atol=2e-6, rtol=2e-5)
                     for layer in result.state.past_key_values.layers:
-                        expected = torch.tensor([0, 1, 2, 3, 4, 7, 12, 13, 14])
+                        expected: Int[torch.Tensor, "9"] = torch.tensor([0, 1, 2, 3, 4, 7, 12, 13, 14])
                         torch.testing.assert_close(layer.positions, expected)
                         torch.testing.assert_close(layer.is_persistent, persistent[expected])
 
     @torch.inference_mode()
     def test_omitting_flags_matches_explicit_false(self):
         model = self.model([0])
-        ids = torch.randint(0, 40, (1, 12))
+        ids: Int[torch.Tensor, "1 12"] = torch.randint(0, 40, (1, 12))
         a = model.prefill(ids, 3)
         b = model.prefill(ids, 3, persistent_mask=torch.zeros(12, dtype=torch.bool))
         torch.testing.assert_close(a.logits, b.logits)

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 import torch
-from jaxtyping import TypeCheckError
+from jaxtyping import Bool, Float, Int, TypeCheckError
 from transformers import Qwen3Config
 from transformers.models.qwen3.modeling_qwen3 import Qwen3ForCausalLM, Qwen3Model
 
@@ -21,7 +21,7 @@ class ModelTests(unittest.TestCase):
 
     def setUp(self):
         torch.manual_seed(11)
-        self.ids = torch.randint(0, 40, (2, 11))
+        self.ids: Int[torch.Tensor, "2 11"] = torch.randint(0, 40, (2, 11))
 
     def config(self, fast_weight_layers=(0, 2), **kwargs):
         return TTCDQwen3Config(
@@ -157,7 +157,7 @@ class ModelTests(unittest.TestCase):
             base_config._attn_implementation = backend
             base = Qwen3Model(base_config).eval()
             base.load_state_dict(model.state_dict(), strict=True)
-            padding = torch.ones_like(self.ids, dtype=torch.bool)
+            padding: Bool[torch.Tensor, "B S"] = torch.ones_like(self.ids, dtype=torch.bool)
             padding[0, :2] = 0
             kwargs = dict(attention_mask=padding, use_cache=False, output_hidden_states=True)
             actual = model(self.ids, **kwargs)
@@ -172,12 +172,12 @@ class ModelTests(unittest.TestCase):
     def test_mask_oracle_query_length_independent_of_windows(self):
         model = TTCDQwen3Model(self.config())
         for start, S in ((0, 11), (7, 3), (10, 1)):
-            x = torch.zeros(2, S, 24)
-            q = torch.arange(start, start + S)
-            k = torch.arange(start + S)
+            x: Float[torch.Tensor, "2 S 24"] = torch.zeros(2, S, 24)
+            q: Int[torch.Tensor, "S"] = torch.arange(start, start + S)
+            k: Int[torch.Tensor, "start+S"] = torch.arange(start + S)
             masks = model._prepare_masks(None, x, q, k)
             for name, window in (("teacher", 5), ("student", 2)):
-                expected = torch.full((1, 1, S, start + S), float("-inf"))
+                expected: Float[torch.Tensor, "1 1 S S_kv"] = torch.full((1, 1, S, start + S), float("-inf"))
                 for row, position in enumerate(q.tolist()):
                     left = 0 if window is None else max(0, position - window + 1)
                     expected[..., row, left:position + 1] = 0
@@ -198,8 +198,8 @@ class ModelTests(unittest.TestCase):
             finally:
                 for handle in handles:
                     handle.remove()
-            q = torch.arange(11)[:, None]
-            k = torch.arange(11)[None, :]
+            q: Int[torch.Tensor, "11 1"] = torch.arange(11)[:, None]
+            k: Int[torch.Tensor, "1 11"] = torch.arange(11)[None, :]
             expected_teacher = ((k <= q) & (k > q - 5))[None, None]
             expected_student = ((k <= q) & (k > q - 2))[None, None]
             self.assertEqual(len(captured), 3)
@@ -213,9 +213,9 @@ class ModelTests(unittest.TestCase):
 
     def test_only_boolean_padding_masks_are_supported(self):
         model = TTCDQwen3Model(self.config())
-        x = torch.zeros(2, 11, 24)
-        positions = torch.arange(11)
-        valid = torch.ones(2, 11, dtype=torch.bool)
+        x: Float[torch.Tensor, "2 11 24"] = torch.zeros(2, 11, 24)
+        positions: Int[torch.Tensor, "11"] = torch.arange(11)
+        valid: Bool[torch.Tensor, "2 11"] = torch.ones(2, 11, dtype=torch.bool)
         torch.testing.assert_close(
             model(self.ids, attention_mask=valid).last_hidden_state,
             model(self.ids).last_hidden_state,
@@ -251,7 +251,7 @@ class ModelTests(unittest.TestCase):
             config.teacher_window_size = window
             config.student_window_size = min(window, 2)
             model = TTCDQwen3Model(config).eval()
-            ids = torch.randint(0, 40, (2, 23))
+            ids: Int[torch.Tensor, "2 23"] = torch.randint(0, 40, (2, 23))
             with torch.no_grad():
                 for i in config.fast_weight_layers:
                     model.layers[i].mlp.teacher_conv.weight.normal_(std=0.2)
@@ -277,8 +277,8 @@ class ModelTests(unittest.TestCase):
                             )
                         finally:
                             handle.remove()
-                        q = torch.arange(start, end)[:, None]
-                        k = torch.arange(offset, end)[None, :]
+                        q: Int[torch.Tensor, "S 1"] = torch.arange(start, end)[:, None]
+                        k: Int[torch.Tensor, "1 S_kv"] = torch.arange(offset, end)[None, :]
                         for mask, size in zip(captured[0], (window, config.student_window_size)):
                             allowed = ((q >= k) & (k > q - size))[None, None].expand(2, -1, -1, -1)
                             torch.testing.assert_close(mask == 0, allowed)
@@ -299,7 +299,7 @@ class ModelTests(unittest.TestCase):
 
     def test_ordinary_padding_mask_tracks_retained_keys(self):
         model = TTCDQwen3Model(self.config(fast_weight_layers=[])).eval()
-        padding = torch.ones_like(self.ids, dtype=torch.bool)
+        padding: Bool[torch.Tensor, "B S"] = torch.ones_like(self.ids, dtype=torch.bool)
         padding[0, :2] = False
         with torch.no_grad():
             expected = model(self.ids, attention_mask=padding)
@@ -443,7 +443,7 @@ class ModelTests(unittest.TestCase):
         for removed in ("inputs_embeds", "position_ids", "cache_position", "output_attentions", "return_dict"):
             with self.assertRaises(TypeError):
                 model(self.ids, **{removed: None})
-        padding = torch.ones_like(self.ids, dtype=torch.bool)
+        padding: Bool[torch.Tensor, "B S"] = torch.ones_like(self.ids, dtype=torch.bool)
         padding[0, 0] = 0
         with self.assertRaisesRegex(ValueError, "Padded"):
             model(self.ids, attention_mask=padding)

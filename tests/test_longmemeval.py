@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from jaxtyping import Int
 import torch
 from openai import APIConnectionError
 import httpx
@@ -19,7 +20,7 @@ from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from architectures.ttcd.qwen.attention import sdpa_attention_forward
 from evaluation.data import PREFIX, format_history_and_question, prepare_example
-from evaluation.diagnostic_judge import (
+from evaluation.legacy.diagnostic_judge import (
     DiagnosticVerdict,
     diagnostic_paths,
     diagnose_all,
@@ -38,7 +39,8 @@ from evaluation.judge import (
     rubric,
     summarize,
 )
-from evaluation.run import configure_model, generate_example, load_model
+from evaluation.models import configure_model, load_model
+from evaluation.legacy.run import generate_example
 from evaluation.storage import append_result, ensure_manifest, read_results
 
 
@@ -97,14 +99,14 @@ class LongMemEvalTests(unittest.TestCase):
     def test_three_configs_match_their_launchers(self):
         root = Path(__file__).resolve().parents[1]
         for mode in ("full", "swa", "fw_swa"):
-            config_path = f"evaluation/configs/ttcd/longmemeval_{mode}.yaml"
+            config_path = f"evaluation/legacy/configs/ttcd/longmemeval_{mode}.yaml"
             config = yaml.safe_load((root / config_path).read_text())
             self.assertEqual(config["mode"], mode)
             self.assertEqual(config["dataset"]["variant"], "oracle")
             self.assertNotIn("execution_block_size", config)
             self.assertEqual(config["generation"]["execution_block_size"], 4096)
             self.assertNotIn("#", (root / config_path).read_text())
-            launcher = (root / f"evaluation/sbatch/ttcd/fs_qwen_eval_{mode}.sbatch").read_text()
+            launcher = (root / f"evaluation/legacy/sbatch/ttcd/fs_qwen_eval_{mode}.sbatch").read_text()
             self.assertIn(f"--config {config_path}", launcher)
             self.assertIn("conda activate fast-weight-memory", launcher)
             self.assertIn("--gres=gpu:h200:1", launcher)
@@ -115,11 +117,11 @@ class LongMemEvalTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         configs = {}
         for name in ("instruct_full", "instruct_swa", "base_full", "base_swa", "fw_swa_no_reads", "fw_swa", "swa"):
-            path = root / f"evaluation/configs/ttcd/longmemeval_{name}.yaml"
+            path = root / f"evaluation/legacy/configs/ttcd/longmemeval_{name}.yaml"
             configs[name] = yaml.safe_load(path.read_text())
             self.assertNotIn("#", path.read_text())
-            launcher = (root / f"evaluation/sbatch/ttcd/fs_qwen_eval_{name}.sbatch").read_text()
-            self.assertIn(f"--config evaluation/configs/ttcd/longmemeval_{name}.yaml", launcher)
+            launcher = (root / f"evaluation/legacy/sbatch/ttcd/fs_qwen_eval_{name}.sbatch").read_text()
+            self.assertIn(f"--config evaluation/legacy/configs/ttcd/longmemeval_{name}.yaml", launcher)
             self.assertIn("conda activate fast-weight-memory", launcher)
             position = 1 if name.startswith(("instruct", "base")) else 2
             self.assertIn(f'${{{position}:-output/longmemeval/{name}-${{SLURM_JOB_ID}}}}', launcher)
@@ -154,15 +156,15 @@ class LongMemEvalTests(unittest.TestCase):
 
     def test_half_reads_config_matches_full_reads(self):
         root = Path(__file__).resolve().parents[1]
-        config_path = "evaluation/configs/ttcd/longmemeval_fw_swa_half_reads.yaml"
+        config_path = "evaluation/legacy/configs/ttcd/longmemeval_fw_swa_half_reads.yaml"
         half = yaml.safe_load((root / config_path).read_text())
-        full = yaml.safe_load((root / "evaluation/configs/ttcd/longmemeval_fw_swa.yaml").read_text())
+        full = yaml.safe_load((root / "evaluation/legacy/configs/ttcd/longmemeval_fw_swa.yaml").read_text())
         self.assertEqual(half["model"]["fast_weight_read_scale"], 0.5)
         self.assertEqual(half["dataset"]["revision"], "bdb33409edba22c15721d57cb0b5a76d1620e6ba")
         half["model"]["fast_weight_read_scale"] = 1.0
         half["dataset"]["revision"] = full["dataset"]["revision"]
         self.assertEqual(half, full)
-        launcher = (root / "evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa_half_reads.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa_half_reads.sbatch").read_text()
         self.assertIn(f"--config {config_path}", launcher)
         self.assertIn("fw_swa_half_reads-${SLURM_JOB_ID}", launcher)
 
@@ -173,7 +175,7 @@ class LongMemEvalTests(unittest.TestCase):
             "longmemeval_fw_swa_native_4k_half_reads.yaml",
             "longmemeval_fw_swa_native_4k.yaml",
         )
-        configs = [yaml.safe_load((root / "evaluation/configs/ttcd" / name).read_text()) for name in names]
+        configs = [yaml.safe_load((root / "evaluation/legacy/configs/ttcd" / name).read_text()) for name in names]
         self.assertEqual([config["model"]["fast_weight_read_scale"] for config in configs], [0.0, 0.5, 1.0])
         for config in configs:
             self.assertEqual(
@@ -184,16 +186,16 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertEqual(configs[0], configs[2])
         self.assertEqual(configs[1], configs[2])
 
-        launcher = (root / "evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa_native_4k.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa_native_4k.sbatch").read_text()
         self.assertIn("--gres=gpu:a100:1", launcher)
-        self.assertIn("--config evaluation/configs/ttcd/longmemeval_fw_swa_native_4k.yaml", launcher)
+        self.assertIn("--config evaluation/legacy/configs/ttcd/longmemeval_fw_swa_native_4k.yaml", launcher)
 
     def test_small_window_alpha_configs_share_one_evaluation_recipe(self):
         root = Path(__file__).resolve().parents[1]
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
             yaml.safe_load(
-                (root / f"evaluation/configs/ttcd/longmemeval_fw_swa_2k_1k_512{suffix}.yaml").read_text()
+                (root / f"evaluation/legacy/configs/ttcd/longmemeval_fw_swa_2k_1k_512{suffix}.yaml").read_text()
             )
             for suffix in suffixes
         ]
@@ -209,7 +211,7 @@ class LongMemEvalTests(unittest.TestCase):
 
         for suffix in suffixes:
             launcher = (
-                root / f"evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa_2k_1k_512{suffix}.sbatch"
+                root / f"evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa_2k_1k_512{suffix}.sbatch"
             ).read_text()
             self.assertIn("--partition=gpu-short", launcher)
             self.assertIn("--gres=gpu:a100:1", launcher)
@@ -220,7 +222,7 @@ class LongMemEvalTests(unittest.TestCase):
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
             yaml.safe_load(
-                (root / f"evaluation/configs/ttcd/longmemeval_fw_swa_4k_1k_1k{suffix}.yaml").read_text()
+                (root / f"evaluation/legacy/configs/ttcd/longmemeval_fw_swa_4k_1k_1k{suffix}.yaml").read_text()
             )
             for suffix in suffixes
         ]
@@ -236,7 +238,7 @@ class LongMemEvalTests(unittest.TestCase):
 
         for suffix in suffixes:
             launcher = (
-                root / f"evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa_4k_1k_1k{suffix}.sbatch"
+                root / f"evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa_4k_1k_1k{suffix}.sbatch"
             ).read_text()
             self.assertIn("--partition=gpu-short", launcher)
             self.assertIn("--gres=gpu:a100:1", launcher)
@@ -247,7 +249,7 @@ class LongMemEvalTests(unittest.TestCase):
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
             yaml.safe_load(
-                (root / f"evaluation/configs/ttcd/longmemeval_fw_swa_8k_2k_2k{suffix}.yaml").read_text()
+                (root / f"evaluation/legacy/configs/ttcd/longmemeval_fw_swa_8k_2k_2k{suffix}.yaml").read_text()
             )
             for suffix in suffixes
         ]
@@ -263,7 +265,7 @@ class LongMemEvalTests(unittest.TestCase):
 
         for suffix in suffixes:
             launcher = (
-                root / f"evaluation/sbatch/ttcd/fs_qwen_eval_fw_swa_8k_2k_2k{suffix}.sbatch"
+                root / f"evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa_8k_2k_2k{suffix}.sbatch"
             ).read_text()
             self.assertIn("--partition=gpu-short", launcher)
             self.assertIn("--gres=gpu:a100:1", launcher)
@@ -356,7 +358,7 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertEqual(set(wrapped.state_dict()), set(native.state_dict()))
         for name, weight in native.state_dict().items():
             torch.testing.assert_close(wrapped.state_dict()[name], weight)
-        ids = torch.arange(6)[None]
+        ids: Int[torch.Tensor, "1 6"] = torch.arange(6)[None]
         torch.testing.assert_close(wrapped(ids).logits, native(ids).logits)
 
     @torch.inference_mode()
@@ -402,7 +404,7 @@ class LongMemEvalTests(unittest.TestCase):
         )
         configure_model(config, "full")
         model = TTCDQwen3ForCausalLM(config).eval()
-        ids = torch.arange(13)[None]
+        ids: Int[torch.Tensor, "1 13"] = torch.arange(13)[None]
         whole = model(ids, logits_to_keep=1)
         blocked = model.prefill(ids, execution_block_size=3)
         torch.testing.assert_close(whole.logits, blocked.logits)
@@ -575,7 +577,7 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
             output_parsed=verdict, id="diagnostic", model="gpt-5.6-terra", usage=None,
         ))))
         row = self.diagnostic_example()
-        with patch("evaluation.diagnostic_judge.asyncio.sleep", new_callable=AsyncMock):
+        with patch("evaluation.legacy.diagnostic_judge.asyncio.sleep", new_callable=AsyncMock):
             result = await request_diagnostic(client, row, "wrong comparison", "gpt-5.6-terra")
 
         self.assertEqual(result["evidence_recall"], "all")
@@ -630,9 +632,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
                 "usage": None,
             }
             with patch(
-                "evaluation.diagnostic_judge.AsyncTypeSafeClient", return_value=AsyncMock(),
+                "evaluation.legacy.diagnostic_judge.AsyncTypeSafeClient", return_value=AsyncMock(),
             ), patch(
-                "evaluation.diagnostic_judge.request_jev_diagnostic",
+                "evaluation.legacy.diagnostic_judge.request_jev_diagnostic",
                 new_callable=AsyncMock,
                 return_value=verdict,
             ):
@@ -672,8 +674,8 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
                 "model": "gpt-5.6-terra",
                 "usage": None,
             }
-            with patch("evaluation.diagnostic_judge.AsyncOpenAI", return_value=AsyncMock()), patch(
-                "evaluation.diagnostic_judge.request_diagnostic",
+            with patch("evaluation.legacy.diagnostic_judge.AsyncOpenAI", return_value=AsyncMock()), patch(
+                "evaluation.legacy.diagnostic_judge.request_diagnostic",
                 new_callable=AsyncMock,
                 return_value=verdict,
             ) as request:
@@ -707,7 +709,7 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
 
     def test_cpu_launcher_uses_diagnostics_only_without_gpu(self):
         root = Path(__file__).resolve().parents[1]
-        launcher = (root / "evaluation/sbatch/ttcd/fs_qwen_diagnostics.sbatch").read_text()
+        launcher = (root / "evaluation/legacy/sbatch/ttcd/fs_qwen_diagnostics.sbatch").read_text()
         self.assertIn("#SBATCH --partition=short", launcher)
         self.assertIn("#SBATCH --time=48:00:00", launcher)
         self.assertIn("--diagnostics-only", launcher)

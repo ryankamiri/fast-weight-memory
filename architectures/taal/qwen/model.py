@@ -1,3 +1,4 @@
+from architectures.taal.qwen.lora import LoRALinear
 from dataclasses import dataclass
 import math
 
@@ -12,7 +13,8 @@ from architectures.shared.qwen.cache import SlidingWindowKVCache
 from architectures.shared.qwen.masking import prepare_sliding_attention_mask
 from architectures.shared.qwen.model import StatefulQwen3Model
 from architectures.taal.layer import TaalLayer
-from architectures.titans.neural_memory import NeuralMemory
+from architectures.taal.baselines import BaselineAdapter
+from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 
 from .configuration import TaalQwen3Config
 from .decoder import TaalQwen3DecoderLayer
@@ -24,6 +26,8 @@ logger = logging.get_logger(__name__)
 
 @dataclass
 class TaalQwen3ModelOutput(BaseModelOutputWithPast):
+    last_hidden_state: Float[torch.Tensor, "B S D_model"] | None = None
+    hidden_states: tuple[Float[torch.Tensor, "B S D_model"], ...] | None = None
     state: TaalModelState | None = None
 
 
@@ -41,6 +45,10 @@ class TaalQwen3Model(StatefulQwen3Model):
     @torch.no_grad()
     def _init_weights(self, module):
         super()._init_weights(module)
+        if isinstance(module, LoRALinear):
+            module.reset_lora_parameters()
+        if isinstance(module, BaselineAdapter):
+            module.reset_controls()
         if isinstance(module, TaalLayer):
             # HF can replace missing meta parameters with empty storage, so
             # constructor zeros are not enough when loading ordinary Qwen.
@@ -49,6 +57,8 @@ class TaalQwen3Model(StatefulQwen3Model):
                 mean=0.0,
                 std=module.config.persistent_init_std,
             )
+        if isinstance(module, MemoryMLP) and module.norm_gamma is not None:
+            module.norm_gamma.zero_()
         if isinstance(module, NeuralMemory):
             # Qwen initializes every child Linear during post_init; restore the
             # configured Titans control biases after that traversal.
@@ -59,8 +69,9 @@ class TaalQwen3Model(StatefulQwen3Model):
         enable: bool = True,
         gradient_checkpointing_func=checkpoint,
     ):
-        # Checkpoint only the ordinary Qwen body. NeuralMemory uses
-        # torch.func.grad, which cannot execute inside saved-tensor hooks.
+        # Explicit memory derivatives support non-reentrant recomputation.
+        # Include the recurrent branch: its saved training graph, rather than
+        # only Qwen's decoder, accounts for much of the minibatch memory cost.
         self.gradient_checkpointing = enable
         self._gradient_checkpointing_func = gradient_checkpointing_func
 
@@ -72,19 +83,21 @@ class TaalQwen3Model(StatefulQwen3Model):
         return TaalQwen3DecoderLayer(
             config,
             layer_idx,
-            taal_config=config.taal_layer_config(),
+            taal_config=config.taal_layer_config() if config.adapter_type == "memory" else None,
         )
 
     def initial_memory_states(self, batch_size: int) -> NeuralMemoryStates:
         return {
-            layer_index: layer.taal.neural_memory.initial_state(batch_size)
+            layer_index: (layer.taal.initial_state(batch_size) if self.config.adapter_type == "gated_delta" else layer.taal.neural_memory.initial_state(batch_size))
             for layer_index, layer in enumerate(self.layers)
+            if self.config.adapter_type in ("memory", "gated_delta")
         }
 
     def zero_memory_states(self, batch_size: int) -> NeuralMemoryStates:
         return {
-            layer_index: layer.taal.neural_memory.zero_state(batch_size)
+            layer_index: (layer.taal.initial_state(batch_size) if self.config.adapter_type == "gated_delta" else layer.taal.neural_memory.zero_state(batch_size))
             for layer_index, layer in enumerate(self.layers)
+            if self.config.adapter_type in ("memory", "gated_delta")
         }
 
     @jaxtyped(typechecker=beartype)
@@ -160,7 +173,7 @@ class TaalQwen3Model(StatefulQwen3Model):
 
         tokens_seen = state.tokens_seen if state is not None else 0
         memory_states = {} if state is None else state.memory_states
-        expected_layers = set(range(len(self.layers)))
+        expected_layers = set(range(len(self.layers))) if self.config.adapter_type in ("memory", "gated_delta") else set()
         if past_key_values is not None and any(
             layer.get_seq_length() != tokens_seen
             for layer in past_key_values.layers
@@ -195,8 +208,8 @@ class TaalQwen3Model(StatefulQwen3Model):
                 max_persistent_kv_tokens=self.config.max_persistent_kv_tokens,
             )
         if past_key_values is None:
-            key_positions = cache_position
-            key_persistent = persistent_mask
+            key_positions: Int[torch.Tensor, "S_kv"] = cache_position
+            key_persistent: Bool[torch.Tensor, "S_kv"] | None = persistent_mask
             if (
                 persistent_mask is not None
                 and int(persistent_mask.sum())
@@ -216,7 +229,7 @@ class TaalQwen3Model(StatefulQwen3Model):
                 cache_position
             )
 
-        prepared_attention_mask = prepare_sliding_attention_mask(
+        prepared_attention_mask: Float[torch.Tensor, "#B 1 S S_kv"] = prepare_sliding_attention_mask(
             attention_mask,
             hidden_states,
             cache_position,
@@ -224,32 +237,33 @@ class TaalQwen3Model(StatefulQwen3Model):
             self.config.working_memory_size,
             key_persistent,
         )
-        position_embeddings = self.rotary_emb(hidden_states, position_ids)
+        position_embeddings: tuple[Float[torch.Tensor, "#B S d_head"], Float[torch.Tensor, "#B S d_head"]] = (
+            self.rotary_emb(hidden_states, position_ids)
+        )
 
         next_memory_states = {}
-        all_hidden_states = () if output_hidden_states else None
+        all_hidden_states: tuple[Float[torch.Tensor, "B S D_model"], ...] | None = (
+            () if output_hidden_states else None
+        )
         for layer_idx, decoder_layer in enumerate(self.layers):
             if output_hidden_states:
                 all_hidden_states += (hidden_states,)
             if self.gradient_checkpointing and self.training:
                 hidden_states, next_memory_states[layer_idx] = (
-                    decoder_layer.forward_memory(
+                    self._gradient_checkpointing_func(
+                        decoder_layer,
                         hidden_states,
+                        attention_mask=prepared_attention_mask,
+                        position_ids=position_ids,
+                        past_key_values=None,
+                        use_cache=False,
+                        cache_position=cache_position,
+                        position_embeddings=position_embeddings,
                         memory_state=memory_states.get(layer_idx),
                         write_mask=write_mask,
                         memory_read_scale=memory_read_scale,
                         prepend_memory_tokens=prepend_memory_tokens,
                     )
-                )
-                hidden_states = self._gradient_checkpointing_func(
-                    decoder_layer.forward_decoder,
-                    hidden_states,
-                    attention_mask=prepared_attention_mask,
-                    position_ids=position_ids,
-                    past_key_values=None,
-                    use_cache=False,
-                    cache_position=cache_position,
-                    position_embeddings=position_embeddings,
                 )
             else:
                 hidden_states, next_memory_states[layer_idx] = decoder_layer(
@@ -266,6 +280,8 @@ class TaalQwen3Model(StatefulQwen3Model):
                     prepend_memory_tokens=prepend_memory_tokens,
                 )
 
+        # Stateless controls keep only attention KV, never fabricated memory state.
+        next_memory_states = {index: memory for index, memory in next_memory_states.items() if memory is not None}
         hidden_states = self.norm(hidden_states)
         if output_hidden_states:
             all_hidden_states += (hidden_states,)

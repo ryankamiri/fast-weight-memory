@@ -1,12 +1,17 @@
 """Opt-in, one-microbatch TaaL timing without per-token synchronization."""
 
 import json
+import os
+import sys
 import time
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
+from jaxtyping import Float
 import torch
+
+from evaluation.storage import append_result
 
 
 class TaalStageTimings:
@@ -71,7 +76,9 @@ class TaalMicrobatchTimer:
             calls.append({})
         calls[-1][name] = (time.perf_counter(), event)
 
-    def _backward_mark(self, layer, name, gradient):
+    def _backward_mark(
+        self, layer, name, gradient: Float[torch.Tensor, "B S D_model"]
+    ) -> Float[torch.Tensor, "B S D_model"]:
         event = None
         if self.device.type == "cuda":
             event = torch.cuda.Event(enable_timing=True)
@@ -221,7 +228,7 @@ class TaalMicrobatchTimer:
 class TaalKernelSampler:
     """One bounded CPU/CUDA operator trace, not the enormous full training graph."""
 
-    def __init__(self, model, device, output_path, *, warmup_calls=16, sample_calls=64):
+    def __init__(self, model, device, output_path, warmup_calls=16, sample_calls=64):
         self.memory_mlp = model.model.layers[0].taal.neural_memory.memory_mlp
         self.device = device
         self.output_path = Path(output_path)
@@ -298,7 +305,7 @@ class TaalEvaluationTimings:
         self.samples = defaultdict(lambda: [0, 0.0])
 
     @contextmanager
-    def phase(self, name, *, tokens=0, detailed=False):
+    def phase(self, name, tokens=0, detailed=False):
         if not self.enabled:
             yield
             return
@@ -322,5 +329,40 @@ class TaalEvaluationTimings:
                            "call": sample[0], "tokens": tokens, "wall_s": round(elapsed, 4)})
 
 
-def print_taal_timing(record: dict) -> None:
-    print("TAAL_TIMING " + json.dumps(record, separators=(",", ":")), flush=True)
+def print_taal_timing(record: dict, destination=None) -> None:
+    # Diagnostics must never replace an original training/checkpoint exception.
+    # A failed timing write is visible, but does not invalidate a saved model.
+    try:
+        print("TAAL_TIMING " + json.dumps(record, separators=(",", ":")), flush=True)
+        destination = destination or os.environ.get("TAAL_TIMING_LOG")
+        if destination:
+            path = Path(destination)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            append_result(path, record)
+    except Exception as error:
+        try:
+            print(f"Unable to record {record.get('kind', 'training')} timing: {error}", file=sys.stderr, flush=True)
+        except Exception:
+            pass
+
+
+@contextmanager
+def training_timing(record: dict, destination=None):
+    """Record a bounded host operation, including failures and interruptions."""
+    started = time.perf_counter()
+    record["started_unix"] = time.time()
+    try:
+        yield record
+    except BaseException as error:
+        interrupted = isinstance(error, KeyboardInterrupt) or (
+            isinstance(error, SystemExit) and error.code in (0, 75, 130, 143)
+        )
+        record["status"] = "interrupted" if interrupted else "failed"
+        record["error_type"] = type(error).__name__
+        record["error"] = str(error)
+        raise
+    else:
+        record.setdefault("status", "completed")
+    finally:
+        record["wall_s"] = time.perf_counter() - started
+        print_taal_timing(record, destination)

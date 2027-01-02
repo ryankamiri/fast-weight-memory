@@ -18,11 +18,18 @@ dependencies = [
 ]
 
 [dependency-groups]
+cloud = [
+    "modal>=1.1,<2",
+]
 dev = [
     "ipykernel>=7,<8",
     "jupyterlab>=4,<5",
     "mosaicml-streaming>=0.13.0",
 ]
+
+[tool.pytest.ini_options]
+# Archived experiment scripts can launch jobs at import time.
+testpaths = ["tests"]
 
 [tool.uv.sources]
 torch = [

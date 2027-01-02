@@ -1,0 +1,95 @@
+checkpoint: RULER-F-17408
+seed: 17201
+eos: 151645
+block: 512
+heads: 4
+memory_rank: 128
+backbone_rank: 8
+clip: 1.0
+rates: {decoder: 0.00015, address: 0.0003, halt: 0.005, memory_lora: 3.0e-05, memory_core: 3.0e-05, backbone_lora: 3.0e-05}
+warmup: 12
+decoder_start_lr: 0.0005
+stages:
+- {name: 01-learn-two-key-associations, run_id: C-wide-V-s17201,
+  study: 187, offset: 0, steps: 192, data: 187_micro/panels.json, mode: micro, objective: value,
+  reset: micro}
+- {name: 02-continue-two-key-retrieval, run_id: wide-V-s17201,
+  study: 188, offset: 192, steps: 168, data: 187_micro/panels.json, mode: micro, objective: value}
+- {name: 03-consolidate-two-key-retrieval, run_id: wide-V-360-to-576-s17201,
+  study: 189, offset: 360, steps: 216, data: 187_micro/panels.json, mode: micro,
+  objective: value}
+- {name: 04-expand-decoder-to-2048-words, run_id: decoder-2048-from576,
+  study: 193, offset: 0, steps: 512, data: 193_scale/data.json, mode: decoder,
+  objective: decoder, reset: decoder}
+- {name: 05-pair-original-and-edited-values, run_id: paired-decoder-5way,
+  study: 195, offset: 512, steps: 512, data: 194_partners/data.json, mode: partners,
+  objective: edit}
+- {name: 06-introduce-local-addressing, run_id: identity-address,
+  study: 196, offset: 1024, steps: 128, data: 196_identity/stream.json, mode: address,
+  objective: edit}
+- {name: 07-mix-familiar-and-new-values, run_id: curriculum-mixed,
+  study: 197, offset: 1152, steps: 128, data: 197_curriculum/stream.json, mode: mixed,
+  objective: edit}
+- {name: 08-expand-vocabulary-at-fixed-positions, run_id: broader-fixed,
+  study: 199, offset: 1280, steps: 384, data: 199_scale/data.json, mode: fixed, objective: edit}
+- {name: 09-reverse-fact-order, run_id: order-reversal,
+  study: 201, offset: 1664, steps: 192, data: 201_invariance/data.json, mode: reversal,
+  objective: edit}
+- {name: 10-learn-when-to-stop, run_id: wide-joint-binary,
+  study: 206, offset: 1856, steps: 648, data: 206_joint/data.json, mode: joint, objective: binary}
+- {name: 11-adapt-to-seven-digit-values, run_id: f-qwen-qv-a,
+  study: 209, offset: 2504, steps: 1296, data: 209_ruler/data.json, mode: numeric, objective: binary,
+  distribution: A}
+- {name: 12-retrieve-single-key-compounds, run_id: b-single-f,
+  study: 211, offset: 3800, steps: 1296, data: 211_words/words.json, mode: single, objective: binary}
+- name: 13-advance-from-one-to-two-keys
+  run_id: e-mastery
+  study: 211
+  offset: 5096
+  steps: 1296
+  data: 211_words/words.json
+  mode: mastery
+  objective: binary
+  gate_hits: [11, 0, 0, 2, 1, 6]
+- name: 14-replay-single-key-with-two-key-passages
+  run_id: e-replay-2-to-4
+  study: 212
+  offset: 6392
+  steps: 2592
+  data: 212_replay/replay.json
+  mode: replay
+  objective: binary
+  gate_hits: [7, 7, 2, 5, 9, 7, 9, 9, 9, 8, 8, 9]
+- name: 15-supervise-answer-endpoints
+  run_id: words-endpoint
+  study: 213
+  offset: 8984
+  steps: 1296
+  data: 213_specialists/stream.json
+  mode: binding
+  objective: endpoint
+  counts: [2, 2, 2, 2, 1]
+- name: 16-pair-queries-on-four-key-passages
+  run_id: binding-paired
+  study: 214
+  offset: 10280
+  steps: 1296
+  data: 214_binding/stream.json
+  mode: binding
+  objective: endpoint
+  counts: [4, 4, 4, 2, 1]
+- {name: 17-diversify-compound-values, run_id: b-broad,
+  study: 216, offset: 11576, steps: 1728, data: 216_diversity/stream.json, mode: options, option: B,
+  objective: endpoint}
+- {name: 18-expand-noun-coverage, run_id: new-noun-coverage,
+  study: 217, offset: 13304, steps: 1728, data: 217_nouns/stream.json, mode: options,
+  option: N, objective: endpoint}
+- {name: 19-distinguish-values-sharing-adjectives, run_id: shared-adjectives,
+  study: 218, offset: 15032, steps: 864, data: 218_binding/stream.json, mode: options,
+  option: shared, objective: endpoint}
+- {name: 20-mix-essay-and-repeated-backgrounds, run_id: f-mixed,
+  study: 220, offset: 15896, steps: 648, data: 220_stress/stream.json, mode: stress, option: all,
+  objective: endpoint}
+- {name: 21-extend-passages-to-4k, run_id: task-extended-80gb,
+  study: 222, offset: 16544, steps: 864, data: 222_length/stream.json, mode: length,
+  option: task, objective: endpoint}
