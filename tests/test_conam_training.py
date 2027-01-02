@@ -7,6 +7,8 @@ import torch
 import torch.nn.functional as F
 import yaml
 
+from architectures.conam.checkpoint import tiny_host
+from architectures.conam.memory import update
 from training.conam.curriculum import (
     audit_stage,
     batches,
@@ -16,9 +18,8 @@ from training.conam.curriculum import (
     story_batch,
 )
 from training.conam.fit import Fit
-from training.conam.model import update
 from training.conam.objectives import word_loss
-from training.conam.train import main, tiny_host, train
+from training.conam.train import main, train
 
 CONFIG = Path(__file__).resolve().parents[1] / "training/configs/conam"
 

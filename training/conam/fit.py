@@ -7,8 +7,11 @@ import torch.nn.functional as F
 from jaxtyping import Float
 from torch import nn
 
-from training.conam.curriculum import batches, recipe_fingerprint, run_id
-from training.conam.model import Address, CoNAM
+from architectures.conam.checkpoint import recipe_fingerprint, run_id
+from architectures.conam.memory import Address
+from architectures.conam.model import STOP_POSITIONS
+from training.conam.curriculum import batches
+from training.conam.features import CurriculumModel
 from training.conam.objectives import Scalar, early_loss, fact_loss, word_loss
 
 # Original optimizer order, including the three groups added in study 209.
@@ -18,7 +21,7 @@ GROUPS = ("decoder", "address", "halt", "memory_lora", "memory_core", "backbone_
 class Fit:
     def __init__(self, host, config):
         self.config = config
-        self.net = CoNAM(host, config)
+        self.net = CurriculumModel(host, config)
         self.opt = None
         self.head = None
         self.stage_index = -1
@@ -66,13 +69,16 @@ class Fit:
         )
 
     def _binary_stop(self):
-        self.net.halt = nn.Parameter(self.head.new_zeros(self.head.size(1) + 9))
+        self.net.halt = nn.Parameter(
+            self.head.new_zeros(self.head.size(1) + STOP_POSITIONS)
+        )
         self.opt.add_param_group(
             {"params": [self.net.halt], "lr": self.config["rates"]["halt"]}
         )
 
     def _unfreeze(self):
         net = self.net
+        torch.manual_seed(209)
         net.attach(self.config["backbone_rank"])
         for lora, name in [(True, "memory_lora"), (False, "memory_core")]:
             params = [
@@ -182,11 +188,13 @@ class Fit:
         if features is None:
             features = net.features(batch, mode == "micro")
         x, base, y, mask, match = features
-        rep: Float[torch.Tensor, "R S_target D_model"] = F.normalize(
-            F.linear(x, self.head), dim=-1
-        )
-        direct: Float[torch.Tensor, "R S_target vocab_size"] = 32 * (rep @ net.vocab.T)
         if net.halt is None:
+            rep: Float[torch.Tensor, "R S_target D_model"] = F.normalize(
+                F.linear(x, self.head), dim=-1
+            )
+            direct: Float[torch.Tensor, "R S_target vocab_size"] = 32 * (
+                rep @ net.vocab.T
+            )
             if mode != "micro":
                 # Preserve the original frozen feature extraction's fp32 rounding.
                 old = 32 * (F.normalize(net.direct(x), dim=-1) @ net.vocab.T)
@@ -194,14 +202,7 @@ class Fit:
             return early_loss(
                 mode, base + direct, direct, y, match, rep[:, 0] - net.vocab[y[:, 0]]
             )
-        scores = base + direct
-        scores[:, 0] = direct[:, 0]
-        scores[:, :, net.eos] = -1e5
-        if net.eos == 151645:
-            scores[:, :, 151643] = -1e5
-        halt: Float[torch.Tensor, "R S_target"] = 16 * (
-            F.normalize(x, dim=-1) @ net.halt[:-9] + net.halt[-9:][: y.size(1)]
-        )
+        scores, direct, halt = net.decode(x, base, self.head)
         if stage["objective"] == "fact":
             return fact_loss(
                 scores,

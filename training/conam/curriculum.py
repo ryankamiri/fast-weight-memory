@@ -8,30 +8,11 @@ from pathlib import Path
 import torch
 import yaml
 
-from data.conam.sources import digest, manifest
+from architectures.conam.checkpoint import fingerprint, recipe_fingerprint
+from data.conam.sources import manifest
+from utils.hashing import digest
 
 REFERENCE = Path(__file__).with_name("reference.json")
-
-
-def fingerprint(obj: object) -> str:
-    return hashlib.sha256(
-        json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-
-
-def run_id(stage: dict) -> str:
-    """The original study name is stable across changes to the readable filename."""
-    return stage.get("run_id", stage["name"])
-
-
-def recipe_fingerprint(config: dict) -> str:
-    """Reconstruct the pinned recipe without changing the archived hashes."""
-    stages = []
-    for stage in config["stages"]:
-        original = stage.copy()
-        original["name"] = original.pop("run_id", stage["name"])
-        stages.append(original)
-    return fingerprint(dict(config, stages=stages))
 
 
 def recipe(path: Path) -> dict:
