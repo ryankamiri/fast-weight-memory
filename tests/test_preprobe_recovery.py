@@ -1,9 +1,10 @@
 """Recover completed updates when an expensive validation loses its process."""
 
+from contextlib import contextmanager
 from dataclasses import asdict
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from jaxtyping import UInt8
 import torch
@@ -16,6 +17,14 @@ from training.resume import TrainingState
 from test_acquisition_training import RECIPE, reset_rng, tiny_training
 
 
+@contextmanager
+def mock_volume():
+    """Exercise both durability paths without importing the optional Modal SDK."""
+    modal = Mock(spec=["Volume"])
+    with patch.dict("sys.modules", {"modal": modal}):
+        yield modal.Volume.from_name
+
+
 class PreprobeRecoveryTests(unittest.TestCase):
     def test_failure_recovery_retries_remote_commit_for_existing_final(self):
         with TemporaryDirectory() as directory:
@@ -24,7 +33,7 @@ class PreprobeRecoveryTests(unittest.TestCase):
             model, loader, optimizer, scheduler = tiny_training(config)
             saves = ModelCheckpoints(config, "final", TrainingState(optimizer, scheduler, loader), retention="rolling")
             saves.save(model, Progress(step=2), "final")
-            with patch("modal.Volume.from_name") as volume:
+            with mock_volume() as volume:
                 receipt = preserve_durable_final(saves.directory, modal_volume="test-checkpoints")
                 volume.return_value.commit.assert_called_once_with()
                 self.assertEqual(receipt["recovered_step"], 2)
@@ -75,7 +84,7 @@ class PreprobeRecoveryTests(unittest.TestCase):
                 self.assertEqual(checkpoint_metadata(saves.directory / "current")["progress"]["step"], 2)
                 raise OSError("remote commit interrupted")
 
-            with patch("modal.Volume.from_name") as volume:
+            with mock_volume() as volume:
                 volume.return_value.commit.side_effect = commit_failed
                 with self.assertRaisesRegex(OSError, "remote commit interrupted"):
                     saves.save(model, Progress(step=2), "current")
@@ -85,7 +94,7 @@ class PreprobeRecoveryTests(unittest.TestCase):
             (saves.directory / "current/weights.pt").write_bytes(b"incomplete remote upload")
             source = resume_checkpoint(saves.directory)
             self.assertEqual(checkpoint_metadata(source)["progress"]["step"], 1)
-            with patch("modal.Volume.from_name") as volume:
+            with mock_volume() as volume:
                 saves.save(model, Progress(step=2), "current")
                 volume.return_value.commit.assert_called_once_with()
             self.assertFalse(backup.exists())
