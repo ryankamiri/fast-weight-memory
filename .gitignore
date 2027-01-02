@@ -8,6 +8,7 @@ __pycache__/
 *.py[cod]
 /datasets/
 /docs/research/
+/paper/
 /scripts/
 /throwaways/
 /data/taal_conflict_control.jsonl
