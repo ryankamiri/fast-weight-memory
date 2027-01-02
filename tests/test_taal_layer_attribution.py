@@ -176,12 +176,12 @@ class TaalLayerAttributionTests(unittest.TestCase):
                 (path / "training_metadata.json").write_text(json.dumps({"progress": {"step": 425}, "reason": "signal"}))
                 with self.assertRaisesRegex(ValueError, "final449"):
                     exec(check, {})
-        suffix = launcher[launcher.index('python -m utils.explorer_preflight'):]
+        suffix = launcher[launcher.index('python -m evaluation.legacy.explorer_preflight'):]
         for failing in ("none", "preflight", "audit"):
             commands = """set -e
 python() {
     case "$2" in
-        utils.explorer_preflight) [[ "$FAIL" == preflight ]] && return 7 ;;
+        evaluation.legacy.explorer_preflight) [[ "$FAIL" == preflight ]] && return 7 ;;
         evaluation.taal.state_audit) [[ "$FAIL" == audit ]] && return 8 ;;
     esac
     return 0

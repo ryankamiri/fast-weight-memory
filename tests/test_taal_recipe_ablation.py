@@ -168,7 +168,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
         launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_recipe_matched_audit_short.sbatch").read_text()
         for field in ("#SBATCH --partition=gpu-short", "#SBATCH --gres=gpu:h200:1",
                       "#SBATCH --time=02:00:00", "HF_HOME", "http_proxy", "https_proxy",
-                      "utils.explorer_preflight", "git rev-parse HEAD"):
+                      "evaluation.legacy.explorer_preflight", "git rev-parse HEAD"):
             self.assertIn(field, launcher)
         guard = launcher.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
         with tempfile.TemporaryDirectory() as directory:

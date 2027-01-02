@@ -136,7 +136,7 @@ class AddressTests(unittest.TestCase):
         launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_address_short.sbatch").read_text()
         self.assertIn("#SBATCH --partition=gpu-short", launcher)
         self.assertIn("#SBATCH --gres=gpu:h200:1", launcher)
-        self.assertIn("utils.explorer_preflight", launcher)
+        self.assertIn("evaluation.legacy.explorer_preflight", launcher)
         for mode in ("reconstruction", "oracle"):
             settings = yaml.safe_load((root / f"evaluation/legacy/configs/taal/address_{mode}.yaml").read_text())
             self.assertTrue(settings["save_traces"])

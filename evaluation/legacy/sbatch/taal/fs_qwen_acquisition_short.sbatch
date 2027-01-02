@@ -28,6 +28,6 @@ if (( $# != 4 )) || [[ "$(git rev-parse HEAD)" != "$4" ]]; then
     echo "Usage: sbatch $0 CONFIG CHECKPOINT OUTPUT_DIR EXPECTED_COMMIT" >&2
     exit 2
 fi
-python -m utils.explorer_preflight --config "$1" --checkpoint "$2"
-python -m utils.explorer_preflight --config training/configs/taal/qwen3_0_6b_conflict_gate_start.yaml
+python -m evaluation.legacy.explorer_preflight --config "$1" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config training/configs/taal/qwen3_0_6b_conflict_gate_start.yaml
 exec python -m evaluation.legacy.taal.acquisition_diagnostic --config "$1" --checkpoint "$2" --output-dir "$3"

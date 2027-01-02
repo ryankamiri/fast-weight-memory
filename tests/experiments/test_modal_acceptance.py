@@ -17,7 +17,7 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from scripts.modal_acceptance import ACCEPTANCE_GPU, accept, acceptance_rows, main, measure_backward
 from scripts.retrieval_training_segment import finish_segment
 from training.config import load_config
-from training.execution import Execution
+from scripts.legacy.execution import Execution
 from training.train import configure_trainable_parameters, initialize_taal_gates
 from test_retrieval_segments import save_checkpoint
 from tests.taal_fixtures import tiny_config

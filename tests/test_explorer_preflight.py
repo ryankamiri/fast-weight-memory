@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import yaml
 
-from utils import explorer_preflight
+from evaluation.legacy import explorer_preflight
 
 
 class PreflightTokenizer:

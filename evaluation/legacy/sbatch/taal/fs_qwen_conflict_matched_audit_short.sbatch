@@ -29,6 +29,6 @@ if (( $# != 2 )); then
     exit 2
 fi
 CONFIG=evaluation/legacy/configs/taal/conflict_control_audit.yaml
-python -m utils.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
 exec python -m evaluation.taal.state_audit \
     --config "${CONFIG}" --checkpoint "$1" --output-dir "$2"

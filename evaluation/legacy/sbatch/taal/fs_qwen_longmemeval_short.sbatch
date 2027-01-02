@@ -31,7 +31,7 @@ if (( $# < 1 )); then
 fi
 
 config="${3:-evaluation/legacy/configs/taal/longmemeval.yaml}"
-python -m utils.explorer_preflight --config "${config}" --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config "${config}" --checkpoint "$1"
 exec python -m evaluation.legacy.run \
     --config "${config}" \
     --checkpoint "$1" \

@@ -29,5 +29,5 @@ if (( $# != 3 )) || [[ "$(git rev-parse HEAD)" != "$3" ]]; then
 fi
 CONFIG=evaluation/legacy/configs/taal/conflict_state_readout.yaml
 python -m data.legacy.taal_state_probe --output data/taal_state_probe.jsonl
-python -m utils.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
 exec python -m evaluation.legacy.taal.state_readout_probe --config "${CONFIG}" --checkpoint "$1" --output-dir "$2"

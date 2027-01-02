@@ -54,7 +54,7 @@ audit_status=0
 for ablation in l27 early; do
     config="evaluation/legacy/configs/taal/d_${ablation}_query_reads_off.yaml"
     output="$2/${ablation}"
-    if python -m utils.explorer_preflight --config "$config" --checkpoint "$1"; then
+    if python -m evaluation.legacy.explorer_preflight --config "$config" --checkpoint "$1"; then
         python -m evaluation.taal.state_audit --config "$config" --checkpoint "$1" --output-dir "$output" || audit_status=$?
     else
         audit_status=$?

@@ -28,6 +28,6 @@ if (( $# != 2 )); then
     echo "Usage: sbatch $0 CHECKPOINT SOURCE_RUN" >&2
     exit 2
 fi
-python -m utils.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
 exec python -m evaluation.legacy.taal.longmemeval_decoder_replay --checkpoint "$1" \
     --source-run "$2" --output-dir "output/longmemeval/decoder-replay-${SLURM_JOB_ID}"

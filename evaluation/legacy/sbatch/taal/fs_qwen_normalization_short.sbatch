@@ -32,7 +32,7 @@ case "$3" in
     baseline|input|mlp|both) ;;
     *) echo "Unknown normalization arm: $3" >&2; exit 2 ;;
 esac
-python -m utils.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
 exec python -m evaluation.legacy.taal.normalization_ablation --checkpoint "$1" \
     --source-run "$2" --arm "$3" \
     --output-dir "output/longmemeval/normalization-${3}-${SLURM_JOB_ID}"

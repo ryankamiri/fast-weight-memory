@@ -7,13 +7,14 @@ from pathlib import Path
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
 
-from data.conam.sources import digest, manifest
+from data.conam.sources import STORIES, TOKENIZER, digest, manifest
 from training.conam.curriculum import (
     REFERENCE,
     audit_stage,
     check_files,
     fingerprint,
     recipe,
+    run_id,
     stages,
 )
 from training.conam.fit import GROUPS, Fit, run_stage
@@ -112,7 +113,7 @@ def verify(config, root: Path, checkpoints: Path | None = None):
         if stage["offset"] != step:
             raise ValueError(f"Inconsistent optimizer offset for {stage['name']}")
         result = audit_stage(config, stage, data)
-        if result != ref["stages"][stage["name"]]:
+        if result != ref["stages"][run_id(stage)]:
             raise ValueError(f"Batch order or content mismatch at {stage['name']}")
         step += stage["steps"]
         total += stage["steps"]
@@ -147,9 +148,34 @@ def train(config, data_root, model_dir, device, output, resume=None):
         fit.save(output / f"{stage['name']}.pt")
 
 
-def main():
+def show_plan(config):
+    print(f"{config['checkpoint']} | {len(config['stages'])} stages")
+    total = 0
+    for stage in config["stages"]:
+        total += stage["steps"]
+        end = stage["offset"] + stage["steps"]
+        reset = " (new optimizer)" if "reset" in stage else ""
+        print(
+            f"{stage['name']:<43} {stage['steps']:>5} updates   AdamW {end:>5}{reset}"
+        )
+    print(f"{total} total updates")
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("task", nargs="?", choices=("ruler", "babilong", "example"))
+    source.add_argument("--config", type=Path, help="Use an explicit recipe path")
+    parser.add_argument(
+        "--sources",
+        type=Path,
+        help="Input assets for a missing dataset and the Qwen3 model",
+    )
+    parser.add_argument(
+        "--stories",
+        type=Path,
+        help="BABILong data for a rebuild (default: pinned local HF snapshot)",
+    )
     parser.add_argument("--data", type=Path, default=Path("datasets/conam-replay"))
     parser.add_argument(
         "--model", type=Path, help="Directory containing the original Qwen3-0.6B files"
@@ -162,19 +188,47 @@ def main():
         "--checkpoints", type=Path, help="Also verify the original frozen checkpoint"
     )
     action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument(
+        "--plan",
+        action="store_true",
+        help="List stages without loading data or weights",
+    )
     action.add_argument("--verify-only", action="store_true")
     action.add_argument("--output", type=Path, help="New training directory")
-    args = parser.parse_args()
-    cfg = recipe(args.config)
+    args = parser.parse_args(argv)
+    recipes = Path(__file__).resolve().parents[1] / "configs" / "conam"
+    cfg = recipe(args.config or recipes / f"{args.task}.yaml")
+    if args.checkpoints and not args.verify_only:
+        parser.error("--checkpoints requires --verify-only")
+    if args.resume and not args.output:
+        parser.error("--resume requires a new --output directory")
+    if args.plan:
+        show_plan(cfg)
+        return
+    if args.output and args.output.exists():
+        raise FileExistsError(f"Use a new training directory: {args.output}")
+    if cfg["checkpoint"] == "example":
+        if args.verify_only:
+            parser.error("Verification requires a frozen recipe")
+    else:
+        if args.stories and not args.sources:
+            parser.error("--stories requires --sources")
+        if args.sources and not args.model:
+            args.model = (args.sources / TOKENIZER).parent
+        if args.output and not args.model:
+            parser.error("Specify --model or --sources for training")
+        if not args.data.exists():
+            if not args.sources:
+                parser.error(
+                    "Supply --sources to build missing data or point --data to a verified tree"
+                )
+            from data.conam.reproduce import reproduce
+
+            stories = args.stories or Path.home() / ".cache/huggingface/hub" / STORIES
+            reproduce(args.sources, stories, args.data)
     if args.verify_only:
-        if args.resume or cfg["checkpoint"] == "example":
-            parser.error("Verification requires a frozen recipe without --resume")
         verify(cfg, args.data, args.checkpoints)
     else:
-        if args.checkpoints or (cfg["checkpoint"] != "example" and args.model is None):
-            parser.error(
-                "Specify --model for training. --checkpoints is for verification only."
-            )
         train(cfg, args.data, args.model, args.device, args.output, args.resume)
 
 

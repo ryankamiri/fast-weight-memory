@@ -53,5 +53,5 @@ print('MATCHED_RECIPE_AUDIT_PARENT', json.dumps({
     'skipped_updates': metadata['progress']['skipped_updates'],
 }), flush=True)
 PY
-python -m utils.explorer_preflight --config "$1" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config "$1" --checkpoint "$2"
 exec python -m evaluation.taal.state_audit --config "$1" --checkpoint "$2" --output-dir "$3"

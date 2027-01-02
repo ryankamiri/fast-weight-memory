@@ -167,7 +167,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
         launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_d_query_layers_short.sbatch").read_text()
         for text in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00",
                      "HF_HOME", "TRANSFORMERS_CACHE", "HF_DATASETS_CACHE", "http_proxy", "https_proxy",
-                     "git rev-parse HEAD", "utils.explorer_preflight", "for ablation in l27 early"):
+                     "git rev-parse HEAD", "evaluation.legacy.explorer_preflight", "for ablation in l27 early"):
             self.assertIn(text, launcher)
         guard = launcher.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
@@ -186,7 +186,7 @@ class TaalQueryLayerReadTests(unittest.TestCase):
         bundle = launcher[launcher.index("audit_status=0"):]
         for fail in ("none", "l27", "early", "both"):
             script = """python() {
-                if [[ "$1" == '-m' && "$2" == 'utils.explorer_preflight' ]]; then return 0; fi
+                if [[ "$1" == '-m' && "$2" == 'evaluation.legacy.explorer_preflight' ]]; then return 0; fi
                 case "$*" in *d_l27_*) [[ "$FAIL" == l27 || "$FAIL" == both ]] && return 7;;
                 *d_early_*) [[ "$FAIL" == early || "$FAIL" == both ]] && return 8;; esac
                 return 0;

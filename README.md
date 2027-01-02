@@ -54,13 +54,17 @@ boundaries and optimizer transitions. Start with a four-update CPU example
 that uses a tiny random model and synthetic inputs.
 
 ```bash
-uv run --frozen python -m training.conam.train \
-  --config training/configs/conam/example.yaml --output checkpoints/example
+uv run --frozen python -m training.conam.train example --output checkpoints/example
 ```
 
-The [dataset guide](data/conam/README.md) lists the external files for a full
-rebuild. The training guide covers offline verification, pretrained weights,
-stage-based resumes and optional Slurm execution.
+Preview either schedule with `python -m training.conam.train ruler --plan` or
+replace `ruler` with `babilong`. After preparing the [source files](data/conam/README.md)
+and [pretrained weights](training/conam/README.md), one command builds missing
+datasets, verifies every scheduled batch and trains the chosen specialist.
+
+```bash
+python -m training.conam.train ruler --sources datasets/inputs --stories datasets/stories --output checkpoints/ruler
+```
 
 ### TTCD and earlier TaaL experiments
 

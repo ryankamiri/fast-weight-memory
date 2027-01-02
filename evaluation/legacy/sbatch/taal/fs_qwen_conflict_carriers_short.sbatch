@@ -34,6 +34,6 @@ if [[ "$(git rev-parse HEAD)" != "$4" ]]; then
 fi
 # The 16-example dataset is prepared once before submission. Never overwrite it
 # concurrently from several GPU jobs. The compute-node preflight checks inputs.
-python -m utils.explorer_preflight --config "$1" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config "$1" --checkpoint "$2"
 exec python -m evaluation.taal.state_audit \
     --config "$1" --checkpoint "$2" --output-dir "$3"

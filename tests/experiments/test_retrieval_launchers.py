@@ -15,7 +15,7 @@ from training.checkpoints import ModelCheckpoints
 from training.config import load_config
 from training.engine import Progress
 from training.resume import TrainingState
-from training.retrieval_validation import RetrievalValidation
+from training.legacy.retrieval_validation import RetrievalValidation
 from tests.test_acquisition_training import fixture_config, tiny_training
 
 

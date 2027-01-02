@@ -148,7 +148,7 @@ def main() -> None:
         return
 
     subprocess.run([
-        sys.executable, "-m", "utils.explorer_preflight", "--config", str(config),
+        sys.executable, "-m", "evaluation.legacy.explorer_preflight", "--config", str(config),
         "--checkpoint", str(args.checkpoint),
     ], check=True)
     subprocess.run([

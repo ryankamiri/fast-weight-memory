@@ -17,6 +17,7 @@ from utils.precision import precision_context
 from .config import (
     BridgeMemoryLossConfig,
     CausalLMLossConfig,
+    LoopConfig,
     LossConfig,
     TrainingConfig,
 )
@@ -183,6 +184,14 @@ class CandidateScores:
             f"{prefix}_mean_target_log_probability": self.target_log_probability_sum / self.count,
             f"{prefix}_mean_target_reciprocal_rank": self.reciprocal_rank_sum / self.count,
         }
+
+
+def reached_validation_target(metrics: dict[str, float], settings: LoopConfig) -> bool:
+    if settings.early_stop_val_loss is None:
+        return False
+    loss = metrics["val/loss"]
+    accuracy = metrics[settings.early_stop_accuracy_metric]
+    return math.isfinite(loss) and loss < settings.early_stop_val_loss and accuracy == 1.0
 
 
 def perplexity(loss: float) -> float:

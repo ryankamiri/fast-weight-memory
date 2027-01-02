@@ -28,7 +28,7 @@ from scripts.varied_retrieval import compare_epochs, epoch_checkpoint_ready, gen
 from scripts.varied_retrieval_preflight import EPOCH_PHASES, EPOCH_STEPS, check_inputs, check_recipes, validate_row
 from scripts.varied_retrieval_scoring import VariedRetrievalBenchmark, accuracy_summary, gap_summary, intervention_summary, leading_value_correct, paired_comparison
 from training.config import load_config
-from training.retrieval_validation import select_probe_families
+from training.legacy.retrieval_validation import select_probe_families
 from training.train import configure_trainable_parameters
 from tests.taal_fixtures import tiny_config
 from tests.test_balanced_retrieval import tiny_tokenizer

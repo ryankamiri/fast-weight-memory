@@ -7,7 +7,7 @@ from scripts.babilong_adaptation_dataset import build as build_full
 from scripts.babilong_short_curriculum_data import build,shorten_context,latest_locations,MOTION
 from data.retrieval import load_retrieval_splits
 from training.config import load_config
-from training.retrieval_validation import RetrievalValidation
+from training.legacy.retrieval_validation import RetrievalValidation
 
 class ShortCurriculumTests(unittest.TestCase):
     @classmethod

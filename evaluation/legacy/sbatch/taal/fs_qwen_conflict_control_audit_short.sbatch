@@ -30,7 +30,7 @@ if (( $# < 1 )); then
 fi
 CONFIG=evaluation/legacy/configs/taal/conflict_control_audit.yaml
 CHECKPOINT="checkpoints/taal-conflict-control-$1/final"
-python -m utils.explorer_preflight --config "${CONFIG}" --checkpoint "${CHECKPOINT}"
+python -m evaluation.legacy.explorer_preflight --config "${CONFIG}" --checkpoint "${CHECKPOINT}"
 exec python -m evaluation.taal.state_audit \
     --config "${CONFIG}" --checkpoint "${CHECKPOINT}" \
     --output-dir "${2:-output/taal/conflict-control-${SLURM_JOB_ID}}"

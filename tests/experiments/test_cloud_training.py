@@ -25,7 +25,7 @@ from training.checkpoint_storage import recover_replacement, resume_checkpoint
 from training.checkpoints import ModelCheckpoints
 from training.config import load_config
 from training.engine import Progress, train
-from training.execution import Execution, allocation_metadata
+from scripts.legacy.execution import Execution, allocation_metadata
 from training.resume import TrainingState
 from tests.test_acquisition_training import RECIPE, reset_rng, tiny_training
 from test_retrieval_segments import save_checkpoint
@@ -50,7 +50,7 @@ class CloudTrainingTests(unittest.TestCase):
             self.assertEqual(execution.job_id, "single-fact-restart-test-acquisition")
             self.assertEqual(allocation_metadata({"hours_per_allocation": 2}),
                              {"hours_per_allocation": 4, "provider": "modal"})
-            with patch("training.execution.subprocess.run") as command:
+            with patch("scripts.legacy.execution.subprocess.run") as command:
                 with self.assertRaises(SystemExit) as stopped:
                     execution.resume_later(2)
                 self.assertEqual(stopped.exception.code, 75)

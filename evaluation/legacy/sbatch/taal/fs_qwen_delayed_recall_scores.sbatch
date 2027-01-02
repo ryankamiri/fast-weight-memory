@@ -36,7 +36,7 @@ AUDIT_CONFIG="${3:-evaluation/legacy/configs/taal/delayed_recall_state_audit_sco
 # the trained checkpoint; the prefix store retains each episode's KV and memory.
 # Chunk 4/8 can use --partition=gpu-short --time=02:00:00 at submission;
 # chunk 1 needs the longer budget based on the measured prefix timings.
-python -m utils.explorer_preflight \
+python -m evaluation.legacy.explorer_preflight \
     --config "${AUDIT_CONFIG}" \
     --checkpoint "$1"
 exec python -m evaluation.taal.state_audit \

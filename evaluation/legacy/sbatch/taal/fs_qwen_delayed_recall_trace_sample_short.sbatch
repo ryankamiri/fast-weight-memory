@@ -31,7 +31,7 @@ if (( $# < 1 )); then
 fi
 
 config=evaluation/legacy/configs/taal/delayed_recall_state_audit_trace_sample.yaml
-python -m utils.explorer_preflight --config "${config}" --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config "${config}" --checkpoint "$1"
 exec python -m evaluation.taal.state_audit \
     --config "${config}" \
     --checkpoint "$1" \

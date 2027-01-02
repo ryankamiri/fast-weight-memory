@@ -32,6 +32,6 @@ if [[ "$(git rev-parse HEAD)" != "$4" ]]; then
     echo "Checkout changed since submission; refusing a different experiment revision" >&2
     exit 1
 fi
-python -m utils.explorer_preflight --config "$1" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config "$1" --checkpoint "$2"
 exec python -m evaluation.taal.state_audit \
     --config "$1" --checkpoint "$2" --output-dir "$3"

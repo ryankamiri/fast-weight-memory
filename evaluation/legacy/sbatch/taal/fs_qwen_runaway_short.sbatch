@@ -28,6 +28,6 @@ if (( $# != 1 )); then
     echo "Usage: sbatch $0 CHECKPOINT" >&2
     exit 2
 fi
-python -m utils.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config evaluation/legacy/configs/taal/longmemeval_smoke.yaml --checkpoint "$1"
 exec python -m evaluation.legacy.taal.longmemeval_numerics --checkpoint "$1" \
     --output-dir "output/longmemeval/runaway-${SLURM_JOB_ID}" --read-scales 1 --trace-updates

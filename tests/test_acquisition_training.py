@@ -28,7 +28,7 @@ from training.config import load_config
 from training.engine import Progress, build_scheduler, train
 from training.resume import TrainingState
 from training.train import configure_trainable_parameters, load_model
-from training.retrieval_validation import RetrievalValidation, select_probe_families
+from training.legacy.retrieval_validation import RetrievalValidation, select_probe_families
 from tests.test_balanced_retrieval import tiny_tokenizer
 
 
@@ -292,7 +292,7 @@ class AcquisitionTests(unittest.TestCase):
                 def generate(self, example_id, prompt, output, seed, save_traces):
                     return Prediction(example_id, answers[example_id], [1], "test", len(prompt.token_ids), 1, 0.0, None)
 
-            with patch("training.retrieval_validation.QwenBackend", FirstFactBackend):
+            with patch("training.legacy.retrieval_validation.QwenBackend", FirstFactBackend):
                 metrics = probes(model, Progress(step=1), lambda: False)
             self.assertEqual(metrics["val/probe_greedy_accuracy"], 0.5)
             self.assertEqual(metrics["val/probe_group_all_correct"], 0.0)

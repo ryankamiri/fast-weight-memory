@@ -240,7 +240,7 @@ class TaalLongMemEvalTests(unittest.TestCase):
         launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_longmemeval_short.sbatch").read_text()
         self.assertIn("--partition=gpu-short", launcher)
         self.assertIn("--gres=gpu:h200:1", launcher)
-        self.assertIn("utils.explorer_preflight", launcher)
+        self.assertIn("evaluation.legacy.explorer_preflight", launcher)
         self.assertIn("evaluation/legacy/configs/taal/longmemeval.yaml", launcher)
         self.assertIn('config="${3:-', launcher)
         self.assertIn('"${@:4}"', launcher)

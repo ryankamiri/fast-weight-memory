@@ -20,12 +20,11 @@ from data.dataloader import create_dataloader
 from evaluation.storage import append_result
 from utils.seed import seed_everything
 from .config import CausalLMDataConfig, TaalModelConfig, TrainingConfig, TTCDModelConfig, load_config
-from .engine import Progress, build_scheduler, train
+from .engine import Progress, build_scheduler, reached_validation_target, train
 from .optimization import build_optimizer
 from .checkpoints import ModelCheckpoints
-from .stopping import reached_validation_target
 from .resume import TrainingState
-from .retrieval_validation import RetrievalValidation, trainable_fingerprint
+from .legacy.retrieval_validation import RetrievalValidation, trainable_fingerprint
 from evaluation.taal.training_trace import export_training_traces
 
 

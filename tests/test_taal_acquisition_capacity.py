@@ -19,7 +19,7 @@ from evaluation.taal.trace_export import TaalTraceExporter
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_state_audit
 from training.engine import build_scheduler, train
-from training.stopping import reached_validation_target
+from training.engine import reached_validation_target
 from training.train import configure_trainable_parameters
 from data.dataloader import create_dataloader
 
@@ -168,7 +168,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
             self.assertIn("#SBATCH --partition=gpu-short", script)
             self.assertIn("#SBATCH --gres=gpu:h200:1", script)
             self.assertIn("#SBATCH --time=02:00:00", script)
-            self.assertIn("utils.explorer_preflight", script)
+            self.assertIn("evaluation.legacy.explorer_preflight", script)
             self.assertIn("git rev-parse HEAD", script)
             self.assertIn("http_proxy", script)
         for name in ("acquisition_diagnostic", "min_capacity_audit"):

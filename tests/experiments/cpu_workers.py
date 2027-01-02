@@ -61,7 +61,7 @@ def run_training_cli_on_cpu(
     """Resume rolling checkpoints while forbidding likelihood probes on generation-only runs."""
     checkpoint = resume_checkpoint(Path("checkpoints") / name) or initial_checkpoint
     extra = () if stop_after_step is None else ("--stop-after-step", str(stop_after_step))
-    with patch("training.retrieval_validation.validate", side_effect=AssertionError("Likelihood must be skipped")):
+    with patch("training.legacy.retrieval_validation.validate", side_effect=AssertionError("Likelihood must be skipped")):
         return train_on_cpu(tokenizer, recipe, name, checkpoint, probe_policy, extra)
 
 

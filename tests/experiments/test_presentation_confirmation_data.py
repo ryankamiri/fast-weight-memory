@@ -16,7 +16,7 @@ from scripts.ruler_late_fact_data import insert_prefix
 from scripts.ruler_presentation_confirmation_data import build, validate
 from scripts.ruler_word_recovery_data import render
 from training.config import RecordRange, load_config
-from training.retrieval_validation import RetrievalValidation
+from training.legacy.retrieval_validation import RetrievalValidation
 
 
 class PresentationConfirmationTests(unittest.TestCase):

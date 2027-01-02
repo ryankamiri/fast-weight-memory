@@ -30,7 +30,7 @@ case "$1" in
     *) echo "Unknown diagnostic $1"; exit 2 ;;
 esac
 CONFIG="evaluation/legacy/configs/taal/retention_${1}.yaml"
-python -m utils.explorer_preflight --config "$CONFIG" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config "$CONFIG" --checkpoint "$2"
 if [[ "$1" == readers ]]; then
     exec python -m evaluation.legacy.taal.retention_readers --config "$CONFIG" --source "$3" --output-dir "$4"
 fi

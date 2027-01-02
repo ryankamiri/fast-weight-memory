@@ -19,6 +19,21 @@ def fingerprint(obj: object) -> str:
     ).hexdigest()
 
 
+def run_id(stage: dict) -> str:
+    """The original study name is stable across changes to the readable filename."""
+    return stage.get("run_id", stage["name"])
+
+
+def recipe_fingerprint(config: dict) -> str:
+    """Reconstruct the pinned recipe without changing the archived hashes."""
+    stages = []
+    for stage in config["stages"]:
+        original = stage.copy()
+        original["name"] = original.pop("run_id", stage["name"])
+        stages.append(original)
+    return fingerprint(dict(config, stages=stages))
+
+
 def recipe(path: Path) -> dict:
     config = yaml.safe_load(path.read_text())
     name = config["checkpoint"]
@@ -32,7 +47,7 @@ def recipe(path: Path) -> dict:
     if name == "example":
         return config
     ref = json.loads(REFERENCE.read_text())[name]
-    if fingerprint(config) != ref["recipe"]:
+    if recipe_fingerprint(config) != ref["recipe"]:
         raise ValueError(f"Recipe differs from the frozen {name} curriculum")
     return config
 

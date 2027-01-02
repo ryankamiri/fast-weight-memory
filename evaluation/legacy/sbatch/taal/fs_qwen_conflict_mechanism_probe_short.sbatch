@@ -30,7 +30,7 @@ if (( $# != 2 )); then
 fi
 python -m data.legacy.taal_conflict_control \
     --output data/taal_conflict_control.jsonl --pairs 8 --window 128 --gap 192
-python -m utils.explorer_preflight \
+python -m evaluation.legacy.explorer_preflight \
     --config evaluation/legacy/configs/taal/conflict_control_audit.yaml --checkpoint "$1"
 exec python -m evaluation.legacy.taal.mechanism_probe \
     --checkpoint "$1" \

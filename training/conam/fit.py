@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from jaxtyping import Float
 from torch import nn
 
-from training.conam.curriculum import batches, fingerprint
+from training.conam.curriculum import batches, recipe_fingerprint, run_id
 from training.conam.model import Address, CoNAM
 from training.conam.objectives import Scalar, early_loss, fact_loss, word_loss
 
@@ -141,9 +141,9 @@ class Fit:
         tmp = path.with_suffix(".partial")
         torch.save(
             {
-                "recipe": fingerprint(self.config),
+                "recipe": recipe_fingerprint(self.config),
                 "index": self.stage_index,
-                "stage": stage["name"],
+                "stage": run_id(stage),
                 "net": state,
                 "head": self.head.detach(),
                 "opt": self.opt.state_dict(),
@@ -154,7 +154,7 @@ class Fit:
 
     def restore(self, path: Path):
         state = torch.load(path, map_location="cpu", weights_only=True)
-        if state["recipe"] != fingerprint(self.config) or self.stage_index != -1:
+        if state["recipe"] != recipe_fingerprint(self.config) or self.stage_index != -1:
             raise ValueError("Resume requires the same recipe and a new trainer")
         index = state["index"]
         if not 0 <= index < len(self.config["stages"]):
@@ -162,7 +162,7 @@ class Fit:
         if any(k.startswith("model.") for k in state["net"]):
             raise ValueError("Resume cannot replace the frozen backbone")
         stage = self.config["stages"][index]
-        if stage["name"] != state["stage"]:
+        if run_id(stage) != state["stage"]:
             raise ValueError("Inconsistent stage name")
         for item in self.config["stages"][: index + 1]:
             self._transition(item)

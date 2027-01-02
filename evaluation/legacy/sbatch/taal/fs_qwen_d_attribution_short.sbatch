@@ -60,5 +60,5 @@ print('D_ATTRIBUTION_PARENT', json.dumps({
 }), flush=True)
 PY
 
-python -m utils.explorer_preflight --config "$config" --checkpoint "$2"
+python -m evaluation.legacy.explorer_preflight --config "$config" --checkpoint "$2"
 python -m evaluation.taal.state_audit --config "$config" --checkpoint "$2" --output-dir "$3"

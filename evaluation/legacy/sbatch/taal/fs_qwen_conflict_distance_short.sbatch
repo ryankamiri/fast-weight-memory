@@ -34,6 +34,6 @@ OUTPUT_DIR="$3"
 python -m evaluation.legacy.taal.prepare_conflict_distance \
     --gap "${GAP}" --output-dir "${OUTPUT_DIR}"
 CONFIG="${OUTPUT_DIR}/audit_config.yaml"
-python -m utils.explorer_preflight --config "${CONFIG}" --checkpoint "${CHECKPOINT}"
+python -m evaluation.legacy.explorer_preflight --config "${CONFIG}" --checkpoint "${CHECKPOINT}"
 exec python -m evaluation.taal.state_audit \
     --config "${CONFIG}" --checkpoint "${CHECKPOINT}" --output-dir "${OUTPUT_DIR}"

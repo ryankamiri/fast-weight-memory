@@ -147,7 +147,7 @@ def audit_training_run(run_dir, arm, source_run, output_dir, recipe=None):
             "comparison_basis": record["comparison_basis"], "warnings": warnings,
             "attempted_updates": record["attempted_updates"],
         })
-        subprocess.run([sys.executable, "-m", "utils.explorer_preflight", "--config", str(AUDIT_CONFIG),
+        subprocess.run([sys.executable, "-m", "evaluation.legacy.explorer_preflight", "--config", str(AUDIT_CONFIG),
                         "--checkpoint", str(checkpoint)], check=True)
         subprocess.run([sys.executable, "-m", "evaluation.taal.state_audit", "--config", str(AUDIT_CONFIG),
                         "--checkpoint", str(checkpoint), "--output-dir", str(snapshot_output)], check=True)

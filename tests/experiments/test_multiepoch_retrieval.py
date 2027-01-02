@@ -26,7 +26,7 @@ from tests.test_balanced_retrieval import tiny_tokenizer
 from data.retrieval import load_retrieval_splits
 from scripts.modal_multiepoch_retrieval import ARMS, continuation_recipe, make_dataset, select_pairs
 from training.config import load_config
-from training.retrieval_validation import RetrievalValidation
+from training.legacy.retrieval_validation import RetrievalValidation
 
 
 class MultiEpochTests(unittest.TestCase):

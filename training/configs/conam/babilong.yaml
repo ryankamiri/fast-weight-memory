@@ -9,13 +9,17 @@ clip: 1.0
 rates: {decoder: 0.00015, address: 0.0003, halt: 0.005, memory_lora: 3.0e-05, memory_core: 3.0e-05, backbone_lora: 3.0e-05}
 template: RULER-F-17408
 stages:
-- {name: FreshContrast, study: 227, offset: 0, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 1,
+- {name: 01-vary-the-destination-of-one-person, run_id: FreshContrast,
+  study: 227, offset: 0, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 1,
   objective: fact, scale: 1.0, reset: fresh}
-- {name: SelectionFact, study: 227, offset: 96, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 2,
+- {name: 02-select-between-two-people, run_id: SelectionFact,
+  study: 227, offset: 96, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 2,
   objective: fact, scale: 1.0}
-- {name: RandomOrder, study: 227, offset: 192, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 3,
+- {name: 03-randomize-movement-order, run_id: RandomOrder,
+  study: 227, offset: 192, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 3,
   objective: fact, scale: 1.0}
-- name: Triples
+- name: 04-track-movements-in-short-stories
+  run_id: Triples
   study: 228
   offset: 288
   steps: 288
@@ -27,7 +31,8 @@ stages:
   batch: 3
   schedule:
   - [qa1-1k, short]
-- name: AllPeople
+- name: 05-query-all-people
+  run_id: AllPeople
   study: 228
   offset: 576
   steps: 384
@@ -39,7 +44,8 @@ stages:
   batch: 3
   schedule:
   - [qa1-1k, short]
-- name: MoreStories
+- name: 06-expand-short-story-pool
+  run_id: MoreStories
   study: 228
   offset: 960
   steps: 384
@@ -52,7 +58,8 @@ stages:
   schedule:
   - [qa1-1k, short]
   - [qa1-2k, short]
-- name: Restore64
+- name: 07-restore-background-with-64-token-budget
+  run_id: Restore64
   study: 228
   offset: 1344
   steps: 192
@@ -65,7 +72,8 @@ stages:
   schedule:
   - [qa1-1k, gap64]
   - [qa1-2k, gap64]
-- name: RawAll
+- name: 08-restore-full-1k-stories
+  run_id: RawAll
   study: 228
   offset: 1536
   steps: 240
@@ -81,7 +89,8 @@ stages:
   - [qa1-1k, gap300]
   - [qa1-1k, ctx]
   - [qa1-1k, short]
-- name: LongAll
+- name: 09-mix-1k-and-2k-with-short-stories
+  run_id: LongAll
   study: 228
   offset: 1776
   steps: 288
@@ -97,7 +106,8 @@ stages:
   - [qa1-2k, ctx]
   - [qa1-1k, short]
   - [qa1-2k, ctx]
-- name: Extended
+- name: 10-train-on-full-1k-and-2k-stories
+  run_id: Extended
   study: 228
   offset: 2064
   steps: 384
@@ -112,7 +122,8 @@ stages:
   - [qa1-1k, ctx]
   - [qa1-2k, ctx]
   - [qa1-2k, ctx]
-- name: ObjectSlow
+- name: 11-track-objects-with-qa1-replay
+  run_id: ObjectSlow
   study: 228
   offset: 2448
   steps: 288

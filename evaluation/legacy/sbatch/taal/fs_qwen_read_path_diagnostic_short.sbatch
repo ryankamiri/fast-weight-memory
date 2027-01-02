@@ -29,7 +29,7 @@ if (( $# < 1 )); then
     exit 2
 fi
 CONFIG=evaluation/legacy/configs/taal/read_path_diagnostic.yaml
-python -m utils.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
+python -m evaluation.legacy.explorer_preflight --config "${CONFIG}" --checkpoint "$1"
 exec python -m evaluation.legacy.taal.read_path_diagnostic \
     --config "${CONFIG}" --checkpoint "$1" \
     --output-dir "${2:-output/taal/read-path-${SLURM_JOB_ID}}"

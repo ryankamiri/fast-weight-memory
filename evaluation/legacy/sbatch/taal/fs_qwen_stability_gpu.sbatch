@@ -37,7 +37,7 @@ source_run=output/longmemeval/runaway-11248778
 checkpoint=checkpoints/taal-capacity-d-distance-diversity-11021676/final
 input_run=checkpoints/taal-norm-input-11329591
 output_dir="output/taal/stability-${suite_group}-${SLURM_JOB_ID}"
-python -m utils.explorer_preflight --config evaluation/legacy/configs/taal/capacity_d_distance_diversity_audit.yaml --checkpoint "$checkpoint"
+python -m evaluation.legacy.explorer_preflight --config evaluation/legacy/configs/taal/capacity_d_distance_diversity_audit.yaml --checkpoint "$checkpoint"
 case "$suite_group" in
   references|write_objective|norm_structure|gate_optimizer)
     exec python -m evaluation.legacy.taal.stability_suite --group "$suite_group" --source-run "$source_run" --output-dir "$output_dir"

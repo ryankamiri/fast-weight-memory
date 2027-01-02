@@ -39,7 +39,7 @@ class BabilongAdaptationTests(unittest.TestCase):
             self.assertEqual([r['metadata']['raw_index']for r in co['fresh']],list(range(48,64)))
             cfg=load_config(Path(__file__).resolve().parents[2]/'training/configs/taal/varied_retrieval_input_rmsnorm.yaml')
             cfg.data.manifest_path=str(out/'manifest.json');cfg.data.split_files={s:str(out/f'{s}.jsonl')for s in ('train','val')};cfg.data.seq_len=2048
-            from training.retrieval_validation import RetrievalValidation
+            from training.legacy.retrieval_validation import RetrievalValidation
             cfg.model.working_memory_size=128
             cfg.model.max_persistent_kv_tokens=0
             cfg.validation.probe_families=1

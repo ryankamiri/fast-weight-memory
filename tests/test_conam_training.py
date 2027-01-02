@@ -18,7 +18,7 @@ from training.conam.curriculum import (
 from training.conam.fit import Fit
 from training.conam.model import update
 from training.conam.objectives import word_loss
-from training.conam.train import tiny_host, train
+from training.conam.train import main, tiny_host, train
 
 CONFIG = Path(__file__).resolve().parents[1] / "training/configs/conam"
 
@@ -75,7 +75,7 @@ def test_story_permutation_preserves_filler_and_tracks_last_room():
     stage = next(
         s
         for s in recipe(CONFIG / "babilong.yaml")["stages"]
-        if s["name"] == "AllPeople"
+        if s["run_id"] == "AllPeople"
     )
     batch = story_batch(data, stage, 0, 127)
     assert {b["ctx"][3] for b in batch} == {5, 6, 7}
@@ -86,6 +86,55 @@ def test_story_permutation_preserves_filler_and_tracks_last_room():
             [b["ctx"][2], 127],
         ]
     assert story["short"] == [5, 5, 6, 7]
+
+
+@pytest.mark.parametrize("task,total", [("ruler", 17984), ("babilong", 2736)])
+def test_plan_needs_no_external_files(task, total, capsys, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    main([task, "--plan"])
+    plan = capsys.readouterr().out
+    assert f"{total} total updates" in plan
+    for i, stage in enumerate(recipe(CONFIG / f"{task}.yaml")["stages"], 1):
+        assert stage["name"].startswith(f"{i:02}-") and stage["name"] in plan
+    assert not list(tmp_path.iterdir())
+
+
+def test_single_command_builds_once_then_reuses_verified_data(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.chdir(tmp_path)
+    build = Mock(side_effect=lambda sources, stories, root: root.mkdir(parents=True))
+    fit, verify = Mock(), Mock()
+    monkeypatch.setattr("data.conam.reproduce.reproduce", build)
+    monkeypatch.setattr("training.conam.train.train", fit)
+    monkeypatch.setattr("training.conam.train.verify", verify)
+    assets = ["--sources", "inputs", "--stories", "stories"]
+    main(["ruler", *assets, "--verify-only"])
+    verify.assert_called_once()
+    fit.assert_not_called()
+    main(["babilong", *assets, "--output", "out"])
+    data = Path("datasets/conam-replay")
+    build.assert_called_once_with(Path("inputs"), Path("stories"), data)
+    fit.assert_called_once_with(
+        recipe(CONFIG / "babilong.yaml"),
+        data,
+        Path("inputs/146_qwen3"),
+        "cuda",
+        Path("out"),
+        None,
+    )
+
+
+def test_renaming_a_stage_preserves_old_checkpoints(tmp_path):
+    old = recipe(CONFIG / "example.yaml")
+    train(old, None, None, "cpu", tmp_path / "old")
+    updated = recipe(CONFIG / "example.yaml")
+    for i, stage in enumerate(updated["stages"]):
+        stage.update(run_id=stage["name"], name=f"renamed-{i}")
+    train(
+        updated, None, None, "cpu", tmp_path / "new", tmp_path / "old/tiny-retrieval.pt"
+    )
+    assert (tmp_path / "new/renamed-1.pt").is_file()
 
 
 def test_write_matches_gradient_of_weighted_dot_product():

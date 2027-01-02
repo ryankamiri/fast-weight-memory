@@ -188,7 +188,7 @@ class TaalInterventionTests(unittest.TestCase):
             self.assertEqual(settings["dataset"]["end"], 16)
         launcher = (root / "evaluation/legacy/sbatch/taal/fs_qwen_conflict_carriers_short.sbatch").read_text()
         for text in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00",
-                     "utils.explorer_preflight", "EXPECTED_COMMIT"):
+                     "evaluation.legacy.explorer_preflight", "EXPECTED_COMMIT"):
             self.assertIn(text, launcher)
 
     def test_donor_scores_measure_label_preference_and_reject_nonfinite_logits(self):

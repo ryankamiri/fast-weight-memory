@@ -33,7 +33,7 @@ if (( $# < 1 )); then
 fi
 
 # Separate additive diagnostic: preserve all Pilot 1B examples/conditions/traces.
-python -m utils.explorer_preflight \
+python -m evaluation.legacy.explorer_preflight \
     --config evaluation/legacy/configs/taal/delayed_recall_state_audit.yaml \
     --checkpoint "$1"
 exec python -m evaluation.taal.state_audit \

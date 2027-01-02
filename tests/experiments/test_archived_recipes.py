@@ -43,7 +43,7 @@ class ArchivedRecipes(unittest.TestCase):
             "#SBATCH --partition=gpu-short",
             "#SBATCH --gres=gpu:h200:1",
             "#SBATCH --time=02:00:00",
-            "utils.explorer_preflight",
+            "evaluation.legacy.explorer_preflight",
             "git rev-parse HEAD",
             "http_proxy",
         ):
@@ -93,7 +93,7 @@ class ArchivedRecipes(unittest.TestCase):
                     "#SBATCH --gres=gpu:h200:1",
                     "#SBATCH --time=02:00:00",
                     "#SBATCH --signal=B:TERM@900",
-                    "python -m utils.explorer_preflight",
+                    "python -m evaluation.legacy.explorer_preflight",
                     "exec python -m training.train",
                     "export TAAL_TIMING_FIRST_BATCH=1",
                     "export TAAL_KERNEL_SAMPLE=1",
@@ -270,7 +270,7 @@ class ArchivedRecipes(unittest.TestCase):
             self.assertIn("#SBATCH --partition=gpu-short", launcher)
             self.assertIn("#SBATCH --gres=gpu:h200:1", launcher)
             self.assertIn("#SBATCH --time=02:00:00", launcher)
-            self.assertIn("python -m utils.explorer_preflight", launcher)
+            self.assertIn("python -m evaluation.legacy.explorer_preflight", launcher)
             self.assertIn("export TAAL_TIMING_FIRST_BATCH=1", launcher)
             self.assertIn("export TAAL_KERNEL_SAMPLE=1", launcher)
             for name in (
@@ -293,7 +293,7 @@ class ArchivedRecipes(unittest.TestCase):
                 "#SBATCH --partition=gpu",
                 "#SBATCH --gres=gpu:h200:1",
                 "#SBATCH --time=08:00:00",
-                "python -m utils.explorer_preflight",
+                "python -m evaluation.legacy.explorer_preflight",
             ):
                 self.assertIn(setting, launcher)
             for name in (
