@@ -5,7 +5,9 @@ from transformers import AutoTokenizer
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
-from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+
+MODEL_ID = "Qwen/Qwen3-0.6B-Base"
+MODEL_REVISION = "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
 
 
 def qwen_tokenizer():

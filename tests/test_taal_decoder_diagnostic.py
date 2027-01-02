@@ -8,6 +8,10 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, load_replay_source, replay_fixed_tokens
 from evaluation.legacy.taal.longmemeval_decoder_replay import compare_reference, run_replay_arm
 from evaluation.legacy.taal.numerical_diagnostic import BlockMonitor, NumericalFailure

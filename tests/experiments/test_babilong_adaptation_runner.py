@@ -149,12 +149,13 @@ class WorkerChecks(unittest.TestCase):
       if key=='cuda':return cuda
       if key=='device':return lambda *args,**kwargs:torch.device('cpu')
       return getattr(torch,key)
-    original_validator=cli.RetrievalValidation
+    from training.legacy import retrieval_validation
+    original_validator=retrieval_validation.RetrievalValidation
     validations=[]
     def validate_startup(*args):
      actual=original_validator(*args);validations.append(actual);return actual
     fake_run=MagicMock();fake_run.id=name
-    with patch.object(sys,'argv',['training.train','--config',str(recipe),'--resume',str(initial_checkpoint),'--probe-policy',probe_policy,'--checkpoint-retention','rolling']),patch.object(cli,'torch',CpuTorch()),patch.object(cli.wandb,'init',return_value=MagicMock(__enter__=lambda _:fake_run,__exit__=lambda *args:False)),patch.object(cli.AutoTokenizer,'from_pretrained',return_value=tokenizer),patch.object(cli,'RetrievalValidation',side_effect=validate_startup),patch.dict('os.environ',{'CHECKPOINT_RUN_ID':name}):
+    with patch.object(sys,'argv',['training.train','--config',str(recipe),'--resume',str(initial_checkpoint),'--probe-policy',probe_policy,'--checkpoint-retention','rolling']),patch.object(cli,'torch',CpuTorch()),patch.object(cli.wandb,'init',return_value=MagicMock(__enter__=lambda _:fake_run,__exit__=lambda *args:False)),patch.object(cli.AutoTokenizer,'from_pretrained',return_value=tokenizer),patch.object(retrieval_validation,'RetrievalValidation',side_effect=validate_startup),patch.dict('os.environ',{'CHECKPOINT_RUN_ID':name}):
      cli.main()
     self.assertEqual(len(validations),1)
     return {'returncode':0}

@@ -1,7 +1,9 @@
 # TaaL state attribution audits
 
-The historical [diagnostics](../legacy/taal/), [configurations](../legacy/configs/taal/)
-and [launchers](../legacy/sbatch/taal/) live under `evaluation/legacy/`.
+The diagnostic commands below describe earlier TaaL studies. They require
+local archives under `evaluation/legacy/` and `data/legacy/`. For current
+CoNAM results, see [offline replay](../conam/README.md).
+
 Training and the shared evaluator still use the trace modules in this directory.
 
 ## Last-layer acquisition timing and writer inputs

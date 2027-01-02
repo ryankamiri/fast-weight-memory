@@ -8,6 +8,7 @@ __pycache__/
 *.py[cod]
 /datasets/
 /docs/research/
+/paper/
 /scripts/
 /throwaways/
 /data/taal_conflict_control.jsonl
@@ -48,3 +49,6 @@ __pycache__/
 !/training/configs/ttcd/example.yaml
 /training/sbatch/*
 !/training/sbatch/train.sbatch
+
+# Historical experiments stay local at every directory depth.
+legacy/

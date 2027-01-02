@@ -8,6 +8,10 @@ from jaxtyping import Int
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal.address_diagnostic import (
     AddressCapture, audit_example, collect_prefix, mapping_rows,
     reconstruction, select_heldout,
@@ -99,6 +103,7 @@ class AddressTests(unittest.TestCase):
 
     def test_end_to_end_snapshots_oracles_and_export_resume(self):
         from tests.taal_fixtures import qwen_tokenizer
+        require_archive("data")
         from data.legacy.taal_conflict_control import MODEL_ID
         from data.legacy.taal_state_probe import build_probe_examples
         tokenizer = qwen_tokenizer()

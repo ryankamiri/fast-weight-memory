@@ -21,7 +21,6 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from evaluation.data import prepare_example
-from evaluation.legacy.run import generate_example
 from evaluation.shared.__main__ import main
 from evaluation.shared.backends import QwenBackend
 from evaluation.shared.benchmarks import (
@@ -36,6 +35,7 @@ from evaluation.shared.runner import rescore, run
 from evaluation.shared.vendor.babilong import prompts as babilong_prompts
 from evaluation.shared.vendor.ruler import metrics as official
 from evaluation.storage import atomic_json, file_sha256
+from tests.archives import require_archive
 
 
 class Tokenizer:
@@ -89,6 +89,9 @@ class SharedEvaluationTests(unittest.TestCase):
         ]
 
     def test_taal_matches_existing_longmemeval_with_and_without_traces(self):
+        require_archive("evaluation")
+        from evaluation.legacy.run import generate_example
+
         expected = generate_example(
             self.model,
             self.tokenizer,
@@ -290,6 +293,9 @@ class SharedEvaluationTests(unittest.TestCase):
             Prompt(())
 
     def test_ttcd_attention_baseline_parity(self):
+        require_archive("evaluation")
+        from evaluation.legacy.run import generate_example
+
         config = TTCDQwen3Config(
             vocab_size=32,
             hidden_size=16,

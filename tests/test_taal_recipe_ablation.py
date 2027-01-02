@@ -20,10 +20,8 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
-from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
-from data.legacy.taal_min_capacity import build_capacity_examples
 from tests.training_fixtures import fixture
-from tests.taal_fixtures import qwen_tokenizer
+from tests.taal_fixtures import MODEL_ID, MODEL_REVISION, qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import audit_conditions
 from evaluation.taal.training_trace import export_training_traces
@@ -33,6 +31,7 @@ from training.checkpoints import ModelCheckpoints
 from training.config import CausalLMLossConfig
 from training.engine import Progress, build_scheduler, train
 from training.train import configure_trainable_parameters, initialize_taal_gates
+from tests.archives import require_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,8 +46,6 @@ class TaalRecipeAblationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
-        cls.tokenizer = qwen_tokenizer()
-        cls.examples = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
 
     def test_reference_preserves_d_except_explicit_matching_controls(self):
         expected = fixture("capacity_d_distance_diversity")
@@ -86,6 +83,10 @@ class TaalRecipeAblationTests(unittest.TestCase):
                 self.assertTrue(actual.training.save_traces)
                 self.assertEqual(actual.data.train.end, 16)
                 self.assertEqual(actual.data.val.end, 16)
+
+    def test_archived_audit_matches_training_recipe(self):
+        require_archive("evaluation")
+        reference = recipe("reference")
         audit = yaml.safe_load((ROOT / "evaluation/legacy/configs/taal/recipe_matched_audit.yaml").read_text())
         self.assertEqual(audit["dataset"]["path"], reference.data.dataset_id)
         self.assertEqual(audit["execution_block_size"], 32)
@@ -165,6 +166,8 @@ class TaalRecipeAblationTests(unittest.TestCase):
             self.assertEqual(saves.best_metric_value, 1.0)
 
     def test_matched_launcher_refuses_wrong_or_exception_parent_step(self):
+        require_archive("evaluation")
+
         launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_recipe_matched_audit_short.sbatch").read_text()
         for field in ("#SBATCH --partition=gpu-short", "#SBATCH --gres=gpu:h200:1",
                       "#SBATCH --time=02:00:00", "HF_HOME", "http_proxy", "https_proxy",
@@ -187,6 +190,11 @@ class TaalRecipeAblationTests(unittest.TestCase):
                 self.assertNotEqual(rejected.returncode, 0)
 
     def test_real_cpu_training_export_kv_eviction_and_all_audit_modes(self):
+        require_archive("data", "evaluation")
+        from data.legacy.taal_min_capacity import build_capacity_examples
+
+        self.tokenizer = qwen_tokenizer()
+        self.examples = build_capacity_examples(self.tokenizer, pairs=8, gap=192)
         cpu_torch = SimpleNamespace(
             cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda _: "CPU fixture"),
             device=lambda *args: torch.device("cpu"), tensor=torch.tensor,

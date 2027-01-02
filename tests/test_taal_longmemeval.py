@@ -14,9 +14,9 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from evaluation.data import PROMPT_VERSION
 from evaluation.models import configure_model, load_model
-from evaluation.legacy.run import generate_example, main
 from evaluation.shared.generation import resolve_generation_settings
 from evaluation.taal.longmemeval import create_trace_exporter, select_dataset
+from tests.archives import require_archive
 
 
 class Tokenizer:
@@ -26,6 +26,8 @@ class Tokenizer:
 
 class TaalLongMemEvalTests(unittest.TestCase):
     def test_shipped_recipes_with_actual_d_checkpoint_config(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         config = TaalQwen3Config.from_json_file(root / "tests/fixtures/taal_d_final_config.json")
         original = config.to_dict()
@@ -89,6 +91,9 @@ class TaalLongMemEvalTests(unittest.TestCase):
         )
 
     def generate(self, exporter=None):
+        require_archive("evaluation")
+        from evaluation.legacy.run import generate_example
+
         return generate_example(self.model, Tokenizer(), self.example, self.settings,
                                 torch.device("cpu"), exporter)
 
@@ -230,6 +235,8 @@ class TaalLongMemEvalTests(unittest.TestCase):
                 select_dataset(dataset, {"start": start, "end": end})
 
     def test_config_and_launcher(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         settings = yaml.safe_load((root / "evaluation/legacy/configs/taal/longmemeval.yaml").read_text())
         self.assertEqual(settings["mode"], "taal")
@@ -251,6 +258,9 @@ class TaalLongMemEvalTests(unittest.TestCase):
             self.assertEqual(variant, settings)
 
     def test_runner_generation_and_completed_resume_offline(self):
+        require_archive("evaluation")
+        from evaluation.legacy.run import generate_example, main
+
         dataset = Dataset.from_list([{
             "question_id": "question-1", "question_type": "single-session-user",
             "question": "What is it?", "answer": "reference only", "abstention": False,

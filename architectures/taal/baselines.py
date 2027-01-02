@@ -26,7 +26,12 @@ def build_baseline(config) -> BaselineAdapter:
 
         return GatedDeltaAdapter(config.hidden_size, config.memory_dim, config.memory_conv_kernel_size)
     if config.adapter_type == "static":
-        from architectures.taal.legacy.static_adapter import StaticResidualAdapter
+        try:
+            from architectures.taal.legacy.static_adapter import StaticResidualAdapter
+        except ModuleNotFoundError as exc:
+            if not exc.name.startswith("architectures.taal.legacy"):
+                raise
+            raise RuntimeError("The static baseline requires the local architectures/taal/legacy archive") from exc
 
         return StaticResidualAdapter(config.hidden_size, config.static_adapter_width)
     raise ValueError(f"Unknown baseline adapter: {config.adapter_type}")

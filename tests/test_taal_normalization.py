@@ -16,11 +16,9 @@ from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import MemoryMLP, NeuralMemory
 from evaluation.models import load_model
-from evaluation.legacy.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, replay_fixed_tokens
-from evaluation.legacy.taal.normalization_ablation import ARMS, ablation_config, run_fixed, run_generation
-from evaluation.legacy.taal.numerical_diagnostic import independent_gradient, NumericalFailure
 from tests.test_neural_memory import always_vmap_chunk_gradient
 from tests.test_taal_longmemeval import Tokenizer
+from tests.archives import require_archive
 
 
 class NormalizationTests(unittest.TestCase):
@@ -29,6 +27,9 @@ class NormalizationTests(unittest.TestCase):
         torch.set_num_threads(1)
 
     def test_configuration_validation_and_d_width_write_oracle(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.numerical_diagnostic import independent_gradient
+
         for kwargs in ({"pre_rmsnorm": 1}, {"mlp_output_layernorm": "true"},
                        {"normalization_eps": 0}, {"normalization_eps": float("nan")},
                        {"normalization_eps": True}):
@@ -119,6 +120,9 @@ class NormalizationTests(unittest.TestCase):
                 torch.testing.assert_close(torch.cat(values, dim=1), expected, atol=0, rtol=0)
 
     def test_output_norm_is_fixed_affine_and_read_write_consistent(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.numerical_diagnostic import independent_gradient
+
         mlp = MemoryMLP(8, 2, output_layernorm=True)
         batch_keys: Float[torch.Tensor, "2 3 8"] = torch.randn(2, 3, 8)
         result = mlp(batch_keys, return_intermediates=True)
@@ -148,6 +152,10 @@ class NormalizationTests(unittest.TestCase):
             memory_conv_kernel_size=2, memory_chunk_size=1, num_persistent_tokens=2)
 
     def test_old_checkpoint_strict_loading_all_arms_and_baseline_parity(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.decoder_diagnostic import replay_fixed_tokens
+        from evaluation.legacy.taal.normalization_ablation import ARMS, ablation_config
+
         config = self.tiny_config()
         original = TaalQwen3ForCausalLM(config).bfloat16().eval()
         with tempfile.TemporaryDirectory() as directory:
@@ -174,6 +182,11 @@ class NormalizationTests(unittest.TestCase):
                 self.assertEqual(roundtrip.taal_layer_config(), changed.taal_layer_config())
 
     def test_actual_runner_all_arms_complete_traces_fresh_generation_and_failure(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.decoder_diagnostic import DecoderRecorder, FixedReplaySource, replay_fixed_tokens
+        from evaluation.legacy.taal.normalization_ablation import ARMS, ablation_config, run_fixed, run_generation
+        from evaluation.legacy.taal.numerical_diagnostic import NumericalFailure
+
         baseline = TaalQwen3ForCausalLM(self.tiny_config()).eval()
         with torch.no_grad():
             for layer in baseline.model.layers:
@@ -229,6 +242,10 @@ class NormalizationTests(unittest.TestCase):
             self.assertTrue(all(not m._forward_hooks and not m._forward_pre_hooks for m in model.modules()))
 
     def test_d_geometry_all_normalizations(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.decoder_diagnostic import replay_fixed_tokens
+        from evaluation.legacy.taal.normalization_ablation import ARMS, ablation_config
+
         config = TaalQwen3Config.from_dict(json.loads(Path("tests/fixtures/taal_d_final_config.json").read_text()))
         config.num_hidden_layers = 4
         config.layer_types = config.layer_types[:4]

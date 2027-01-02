@@ -5,6 +5,10 @@ import unittest
 from unittest.mock import patch
 
 from data.dataloader import create_dataloader
+from tests.archives import require_archive
+
+require_archive("data", "evaluation")
+
 from data.legacy.taal_conflict_control import build_examples
 from evaluation.legacy.taal.prepare_conflict_distance import prepare
 from evaluation.legacy.taal.read_path_diagnostic import relocate_fact

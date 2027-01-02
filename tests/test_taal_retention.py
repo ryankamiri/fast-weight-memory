@@ -6,6 +6,10 @@ from jaxtyping import Float
 import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal.retention_readers import fit_reader, predict
 from evaluation.legacy.taal.retention_replay import FixedInputReplay, collect
 from evaluation.taal.prefix_store import PrefixStore
@@ -61,6 +65,7 @@ class RetentionTests(unittest.TestCase):
 
     def test_competing_data_and_end_to_end_trace_export(self):
         from tests.taal_fixtures import qwen_tokenizer
+        require_archive("data")
         from data.legacy.taal_conflict_control import MODEL_ID
         from data.legacy.taal_interference import build_interference_examples
         from evaluation.taal.lifecycle import lifecycle_boundaries

@@ -1,6 +1,5 @@
 """Local, read-only source assets and an isolated directory for generated files."""
 
-import hashlib
 import json
 from functools import cached_property
 from pathlib import Path
@@ -19,14 +18,6 @@ STORIES = (
 
 def manifest(filename: str):
     return json.loads((MANIFESTS / filename).read_bytes())
-
-
-def digest(path: Path) -> str:
-    sha = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            sha.update(block)
-    return sha.hexdigest()
 
 
 class Replay:

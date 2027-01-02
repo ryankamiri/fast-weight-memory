@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from jaxtyping import Bool, Float, Int
 
-from architectures.taal.qwen import memory_shapes as ms
+from architectures.conam import shapes as ms
 
 Targets = Int[torch.Tensor, "R S_target"]
 Scalar = Float[torch.Tensor, ""]

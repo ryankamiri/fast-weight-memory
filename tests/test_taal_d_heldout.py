@@ -14,6 +14,10 @@ import torch
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
+from tests.archives import require_archive
+
+require_archive("data", "evaluation")
+
 from data.legacy.taal_d_heldout import (
     D_CHECKPOINT_SHA256, EXPERIMENTS, build_heldout_examples,
     dataset_metadata, dataset_text,

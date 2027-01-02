@@ -10,6 +10,7 @@ from architectures.taal.gated_delta import GatedDeltaAdapter, gated_delta_rule
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.shared.backends import QwenBackend
+from tests.archives import require_archive
 from tests.taal_fixtures import TinyTokenizer, tiny_config
 from training.train import configure_trainable_parameters, verify_loading
 from data.dataloader import CausalLMCollator
@@ -130,6 +131,7 @@ class GatedDeltaTests(unittest.TestCase):
                     torch.testing.assert_close(prefix.logits, reference[:, index:index+1], atol=2e-5, rtol=2e-4)
 
     def test_variable_length_static_training_ignores_write_mask_only(self):
+        require_archive("architectures/taal")
         config = tiny_config(adapter_type="static", num_persistent_tokens=0,
             static_adapter_width=9, execution_precision="fp32", max_persistent_kv_tokens=0)
         model = TaalQwen3ForCausalLM(config)

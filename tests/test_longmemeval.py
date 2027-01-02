@@ -20,15 +20,6 @@ from architectures.ttcd.qwen.causal_lm import TTCDQwen3ForCausalLM
 from architectures.ttcd.qwen.configuration import TTCDQwen3Config
 from architectures.ttcd.qwen.attention import sdpa_attention_forward
 from evaluation.data import PREFIX, format_history_and_question, prepare_example
-from evaluation.legacy.diagnostic_judge import (
-    DiagnosticVerdict,
-    diagnostic_paths,
-    diagnose_all,
-    marked_evidence,
-    request_diagnostic,
-    request_jev_diagnostic,
-    summarize_diagnostics,
-)
 from evaluation.judge import (
     BackgroundJudge,
     Verdict,
@@ -40,8 +31,8 @@ from evaluation.judge import (
     summarize,
 )
 from evaluation.models import configure_model, load_model
-from evaluation.legacy.run import generate_example
 from evaluation.storage import append_result, ensure_manifest, read_results
+from tests.archives import require_archive
 
 
 class CharacterTokenizer:
@@ -97,6 +88,8 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertTrue(set(sources[0]).issubset(restored.column_names))
 
     def test_three_configs_match_their_launchers(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         for mode in ("full", "swa", "fw_swa"):
             config_path = f"evaluation/legacy/configs/ttcd/longmemeval_{mode}.yaml"
@@ -114,6 +107,8 @@ class LongMemEvalTests(unittest.TestCase):
             self.assertIn(f'${{2:-output/longmemeval/{mode}-${{SLURM_JOB_ID}}}}', launcher)
 
     def test_new_configs_and_matched_fw_read_ablation(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         configs = {}
         for name in ("instruct_full", "instruct_swa", "base_full", "base_swa", "fw_swa_no_reads", "fw_swa", "swa"):
@@ -155,6 +150,8 @@ class LongMemEvalTests(unittest.TestCase):
             self.assertEqual(matched, instruct)
 
     def test_half_reads_config_matches_full_reads(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         config_path = "evaluation/legacy/configs/ttcd/longmemeval_fw_swa_half_reads.yaml"
         half = yaml.safe_load((root / config_path).read_text())
@@ -169,6 +166,8 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertIn("fw_swa_half_reads-${SLURM_JOB_ID}", launcher)
 
     def test_native_4k_alpha_configs_share_one_evaluation_recipe(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         names = (
             "longmemeval_fw_swa_native_4k_no_reads.yaml",
@@ -191,6 +190,8 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertIn("--config evaluation/legacy/configs/ttcd/longmemeval_fw_swa_native_4k.yaml", launcher)
 
     def test_small_window_alpha_configs_share_one_evaluation_recipe(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
@@ -218,6 +219,8 @@ class LongMemEvalTests(unittest.TestCase):
             self.assertIn("--time=02:00:00", launcher)
 
     def test_4k_1k_1k_alpha_configs_share_one_evaluation_recipe(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
@@ -245,6 +248,8 @@ class LongMemEvalTests(unittest.TestCase):
             self.assertIn("--time=02:00:00", launcher)
 
     def test_8k_2k_2k_alpha_configs_share_one_evaluation_recipe(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         suffixes = ("_no_reads", "_half_reads", "")
         configs = [
@@ -411,6 +416,9 @@ class LongMemEvalTests(unittest.TestCase):
         self.assertEqual(blocked.state.past_key_values.layers[0].keys.shape[-2], 13)
 
     def test_each_example_starts_fresh_and_retains_prefix(self):
+        require_archive("evaluation")
+        from evaluation.legacy.run import generate_example
+
         config = TTCDQwen3Config(
             vocab_size=256, hidden_size=16, intermediate_size=24, num_hidden_layers=1,
             num_attention_heads=2, num_key_value_heads=1, head_dim=8,
@@ -567,6 +575,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
         }
 
     async def test_explanation_first_and_only_marked_evidence_is_sent(self):
+        require_archive("evaluation")
+        from evaluation.legacy.diagnostic_judge import DiagnosticVerdict, marked_evidence, request_diagnostic
+
         self.assertEqual(list(DiagnosticVerdict.model_fields)[0], "explanation")
         verdict = DiagnosticVerdict(
             explanation="Both source facts are present, but the comparison is reversed.",
@@ -590,6 +601,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(marked_evidence(row), payload["marked_evidence"])
 
     async def test_jev_diagnostics_return_labels_without_an_explanation(self):
+        require_archive("evaluation")
+        from evaluation.legacy.diagnostic_judge import request_jev_diagnostic
+
         client = SimpleNamespace(system_one=AsyncMock(return_value=SimpleNamespace(
             choices={
                 "evidence_recall": SimpleNamespace(
@@ -615,6 +629,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_jev_diagnostics_use_backend_specific_resume_files(self):
+        require_archive("evaluation")
+        from evaluation.legacy.diagnostic_judge import diagnostic_paths, diagnose_all
+
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             row = self.diagnostic_example()
@@ -648,6 +665,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(paths["summary"].read_text())["backend"], "jev")
 
     async def test_diagnostics_resume_separately_and_keep_official_correctness(self):
+        require_archive("evaluation")
+        from evaluation.legacy.diagnostic_judge import diagnose_all
+
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             rows = [self.diagnostic_example(str(i)) for i in range(2)]
@@ -694,6 +714,9 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(summary["scores"]["overall"]["final_accuracy"], 0.5)
 
     def test_summary_reports_missing_diagnostics(self):
+        require_archive("evaluation")
+        from evaluation.legacy.diagnostic_judge import summarize_diagnostics
+
         rows = [self.diagnostic_example(str(i)) for i in range(2)]
         diagnostics = {
             "0": {
@@ -708,6 +731,8 @@ class DiagnosticJudgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["scores"]["overall"]["evidence_recall"]["partial"], 1)
 
     def test_cpu_launcher_uses_diagnostics_only_without_gpu(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         launcher = (root / "evaluation/legacy/sbatch/ttcd/fs_qwen_diagnostics.sbatch").read_text()
         self.assertIn("#SBATCH --partition=short", launcher)

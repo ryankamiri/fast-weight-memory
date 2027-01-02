@@ -13,15 +13,12 @@ from unittest.mock import patch
 from data.dataloader import BridgeMemoryCollator, create_dataloader
 from evaluation.taal.interventions import audit_conditions, memory_execution_controls
 from evaluation.taal.state_audit import fork_session_state
-from evaluation.legacy.taal.state_readout_probe import (
-    StateFeatures, StateProjector, collect_example, filler_forward, fit_probes, validate_splits,
-)
-from evaluation.legacy.taal import state_readout_probe
 from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder
 from tests.training_fixtures import fixture
 from tests.test_taal_lifecycle import LifecycleTokenizer, examples
 from tests import test_taal_trace_export as trace_fixture
 from training.engine import forward_batch
+from tests.archives import require_archive
 
 
 class EarlyStateAccessTests(unittest.TestCase):
@@ -124,6 +121,9 @@ class EarlyStateAccessTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_collection_masks_absolute_positions_exports_snapshots_and_all_traces(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.state_readout_probe import StateProjector, collect_example, filler_forward
+
         row = {**examples()[0], "input_ids": [1, 2, 9, 4, 5] + [6, 7] * 9 + [8, 2],
                "final_query_position": 23, "context_family": 0, "probe_split": "train"}
         initial = self.model.model.initial_memory_states(1)
@@ -159,6 +159,9 @@ class EarlyStateAccessTests(unittest.TestCase):
         torch.testing.assert_close(normal.logits, absent.logits, atol=0, rtol=0)
 
     def test_probe_split_leakage_and_positive_negative_controls(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.state_readout_probe import StateFeatures, fit_probes, validate_splits
+
         rows = [{"example_id": f"{family}-{label}-{repeat}", "context_family": family,
                  "probe_split": split, "target_token_id": label}
                 for family, split in enumerate(("train", "val", "test"))
@@ -180,6 +183,9 @@ class EarlyStateAccessTests(unittest.TestCase):
         self.assertEqual(readouts["label/layer-0/both"]["weights"].shape, (9, 4))
 
     def test_probe_main_scores_fits_and_resumes_without_duplicate_rows(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal import state_readout_probe
+
         import yaml
         rows = []
         for family, split in enumerate(("train", "val", "test")):

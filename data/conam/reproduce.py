@@ -5,7 +5,8 @@ import tempfile
 from pathlib import Path
 
 from data.conam import addresses, babilong, curriculum, evaluation, ruler, words
-from data.conam.sources import MANIFESTS, STORIES, Replay, digest, manifest
+from data.conam.sources import MANIFESTS, STORIES, Replay, manifest
+from utils.hashing import digest
 
 STAGES = (
     (

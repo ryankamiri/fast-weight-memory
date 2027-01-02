@@ -9,6 +9,10 @@ from unittest.mock import patch
 
 import yaml
 
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy import explorer_preflight
 
 

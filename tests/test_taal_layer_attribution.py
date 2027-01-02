@@ -17,7 +17,6 @@ import pytest
 import torch
 import yaml
 
-from data.legacy.taal_min_capacity import build_capacity_examples
 from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import AUDIT_CONDITIONS, ReadCrossPolicy, audit_conditions
@@ -26,6 +25,7 @@ from evaluation.taal.read_cross import ReadCrossReplay
 from evaluation.taal.state_audit import fork_session_state
 from evaluation.taal.trace_export import TaalTraceRecorder
 from tests import test_taal_query_layer_reads as fixtures
+from tests.archives import require_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +45,10 @@ class TaalLayerAttributionTests(unittest.TestCase):
             for bad in (None, True, -1, 26, 28):
                 with self.assertRaises(ValueError):
                     audit_conditions(suite, num_layers=28, target_layer=bad)
+
+    def test_archived_config_counts(self):
+        require_archive("evaluation")
+        for suite in ("layer_sources", "read_cross"):
             config = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
             self.assertTrue(config["save_traces"])
             self.assertEqual(config["dataset"]["end"] - config["dataset"]["start"], 16)
@@ -150,6 +154,9 @@ class TaalLayerAttributionTests(unittest.TestCase):
         self.assertEqual([layer.taal.neural_memory._process_chunk for layer in model.model.layers], originals)
 
     def test_launcher_guards_checkpoint_data_and_propagates_command_failure(self):
+        require_archive("data", "evaluation")
+        from data.legacy.taal_min_capacity import build_capacity_examples
+
         launcher_path = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_d_attribution_short.sbatch"
         launcher = launcher_path.read_text()
         syntax = subprocess.run(["bash", "-n", str(launcher_path)], capture_output=True, text=True)
@@ -193,6 +200,8 @@ config=fixture
             self.assertEqual(result.returncode == 0, failing == "none")
 
     def test_runner_16_examples_28_layers_exports_metadata_endpoints_and_resume(self):
+        require_archive("evaluation")
+
         tokenizer = SimpleNamespace(decode=lambda ids, **kwargs: str(ids[0]))
         cpu_torch = SimpleNamespace(
             cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda _: "CPU fixture"),

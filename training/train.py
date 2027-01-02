@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import math
 from dataclasses import asdict
 import os
@@ -24,8 +25,16 @@ from .engine import Progress, build_scheduler, reached_validation_target, train
 from .optimization import build_optimizer
 from .checkpoints import ModelCheckpoints
 from .resume import TrainingState
-from .legacy.retrieval_validation import RetrievalValidation, trainable_fingerprint
 from evaluation.taal.training_trace import export_training_traces
+
+
+def trainable_fingerprint(model):
+    digest = hashlib.sha256()
+    for name, parameter in model.named_parameters():
+        if parameter.requires_grad:
+            digest.update(name.encode())
+            digest.update(parameter.detach().cpu().contiguous().view(-1).view(torch.uint8).numpy().tobytes())
+    return digest.hexdigest()
 
 
 def verify_loading(model, loading_info):
@@ -327,6 +336,13 @@ def main():
         progress = Progress()
         evaluate = None
         if getattr(config.validation, "probe_families", 0):
+            try:
+                from .legacy.retrieval_validation import RetrievalValidation
+            except ModuleNotFoundError as exc:
+                if not exc.name.startswith("training.legacy"):
+                    raise
+                raise RuntimeError("Retrieval probes require the local training/legacy archive") from exc
+
             tokenizer = AutoTokenizer.from_pretrained(config.model.model_id, revision=config.model.revision)
             evaluate = RetrievalValidation(config, tokenizer, checkpoints.directory)
             checkpoints.tokenizer = tokenizer

@@ -4,6 +4,10 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.shared.batched_generation import capture_equal_length_generation
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal.batched_controls import capture_controls, fork_memory_control
 from tests.taal_fixtures import assert_session_state_equal, tiny_config
 

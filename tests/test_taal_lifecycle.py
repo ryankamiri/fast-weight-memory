@@ -19,6 +19,7 @@ from evaluation.taal.lifecycle import lifecycle_boundaries, lifecycle_stores, sa
 from evaluation.taal.prefix_store import PrefixStore
 from evaluation.taal.state_audit import fork_session_state
 from tests import test_taal_trace_export as trace_fixture
+from tests.archives import require_archive
 
 
 class LifecycleTokenizer:
@@ -47,20 +48,24 @@ class TaalLifecycleTests(unittest.TestCase):
             layer.taal.residual_gate.data.fill_(0.25)
         self.tokenizer = LifecycleTokenizer()
 
-    def test_config_suites_and_counts_are_derived(self):
+    def test_suite_counts_and_write_policies(self):
         for suite, count in (("encoding", 12), ("retention", 13), ("query_transitions", 19)):
             conditions = audit_conditions(suite)
             self.assertEqual(len(conditions), count)
             self.assertEqual(len({condition.name for condition in conditions}), count)
-            config = yaml.safe_load(Path(f"evaluation/legacy/configs/taal/conflict_{suite}.yaml").read_text())
-            self.assertEqual(config["audit_suite"], suite)
-            self.assertIs(config["save_traces"], True)
-            self.assertNotIn("expected_examples", config)
         policies = {(
             condition.fresh_writes_enabled, condition.momentum_enabled,
             condition.forgetting_enabled,
         ) for condition in audit_conditions("query_transitions") if condition.updates_enabled}
         self.assertEqual(policies, set(product((True, False), repeat=3)))
+
+    def test_archived_suite_configs(self):
+        require_archive("evaluation")
+        for suite in ("encoding", "retention", "query_transitions"):
+            config = yaml.safe_load(Path(f"evaluation/legacy/configs/taal/conflict_{suite}.yaml").read_text())
+            self.assertEqual(config["audit_suite"], suite)
+            self.assertIs(config["save_traces"], True)
+            self.assertNotIn("expected_examples", config)
 
     @torch.inference_mode()
     def test_each_transition_matches_its_equation_and_restores_controls(self):
