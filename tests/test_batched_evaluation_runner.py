@@ -21,7 +21,7 @@ from evaluation.shared.runner import run, plan_generation_batches
 from evaluation.storage import read_results
 from test_equal_length_generation import forced_answers
 from test_shared_evaluation import Tokenizer
-import test_taal_qwen_causal_lm
+from tests.taal_fixtures import tiny_config
 
 
 class BatchedEvaluationRunnerTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class BatchedEvaluationRunnerTests(unittest.TestCase):
         torch.manual_seed(42)
         torch.set_num_threads(1)
         self.model = TaalQwen3ForCausalLM(
-            test_taal_qwen_causal_lm.TaalQwen3CausalLMTests().config(
+            tiny_config(
                 num_hidden_layers=2,
                 execution_precision="fp32",
                 memory_pre_rmsnorm=True,

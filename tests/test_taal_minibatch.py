@@ -7,7 +7,7 @@ from torch import nn
 
 from architectures.taal.qwen.retrieval_loss import retrieval_loss
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from architectures.taal.qwen.configuration import TaalQwen3Config
+from tests.taal_fixtures import tiny_config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import ChunkGradientResult, NeuralMemory, clip_write_gradient
 
@@ -31,18 +31,11 @@ def model_memory_snapshot(state):
 
 
 def tiny_model(pre_rmsnorm=False):
-    config = TaalQwen3Config(
-        vocab_size=48, hidden_size=16, intermediate_size=24,
-        num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2,
-        head_dim=4, attention_dropout=0.0, working_memory_size=4,
-        max_persistent_kv_tokens=2, memory_dim=8, memory_depth=2,
-        memory_conv_kernel_size=3, memory_chunk_size=1,
-        memory_initial_forget=0.01, memory_initial_momentum=0.9,
-        memory_initial_write_strength=0.1, num_persistent_tokens=2,
+    config = tiny_config(
+        vocab_size=48, num_hidden_layers=2, memory_conv_kernel_size=3,
         memory_max_write_grad_norm=1e-5, memory_pre_rmsnorm=pre_rmsnorm,
         pad_token_id=0, eos_token_id=47,
     )
-    config._attn_implementation = "sdpa"
     model = TaalQwen3ForCausalLM(config).train()
     with torch.no_grad():
         for layer in model.model.layers:
@@ -125,31 +118,41 @@ class TaalMinibatchTests(unittest.TestCase):
                     torch.testing.assert_close(inputs.grad, independent_inputs.grad, rtol=3e-4, atol=2e-6)
                     self.assert_gradients_equal(memory, reference)
 
-    def test_example_mean_preserves_b1_eos_denominator_and_gradients(self):
-        for eos_weight in (0.0, 1.0):
-            with self.subTest(eos_weight=eos_weight):
-                head = nn.Linear(5, 11, bias=False)
-                reference_head = copy.deepcopy(head)
-                hidden: Float[torch.Tensor, "3 6 5"] = torch.randn(3, 6, 5, requires_grad=True)
-                independent_hidden: Float[torch.Tensor, "3 6 5"] = hidden.detach().clone().requires_grad_()
-                labels: Int[torch.Tensor, "3 7"] = torch.tensor([
-                    [-100, -100, -100, -100, 3, 4, 10],
-                    [-100, 2, 3, 4, 10, -100, -100],
-                    [-100, -100, 6, 10, -100, -100, -100],
-                ])
-                actual = retrieval_loss(head, hidden.reshape(-1, 5), labels, 10, eos_weight, "example_mean")
-                expected = torch.stack([
-                    retrieval_loss(reference_head, independent_hidden[lane], labels[lane:lane + 1], 10, eos_weight)
-                    for lane in range(3)
-                ]).mean()
-                torch.testing.assert_close(actual, expected, rtol=0, atol=0)
-                actual.backward(); expected.backward()
-                torch.testing.assert_close(hidden.grad, independent_hidden.grad)
-                torch.testing.assert_close(head.weight.grad, reference_head.weight.grad)
-                token_mean = retrieval_loss(head, hidden.detach().reshape(-1, 5), labels, 10, eos_weight)
-                self.assertGreater(abs(float(token_mean.detach() - actual.detach())), 1e-3)
+    def test_weighted_retrieval_loss_and_gradients(self):
+        head = nn.Linear(5, 11, bias=False)
+        hidden: Float[torch.Tensor, "3 4 5"] = torch.randn(3, 4, 5, requires_grad=True)
+        labels: Int[torch.Tensor, "3 5"] = torch.tensor([
+            [-100, -100, 3, 4, 10],
+            [-100, 2, 3, 4, 10],
+            [10, 6, -100, -100, -100],  # EOS in the unpredicted first column
+        ])
+        targets = labels[:, 1:]
+        counts = (targets != -100).sum(1)
+        for weight in (0.0, 0.25, 1.0, 2.0):
+            for reduction in ("example_mean", "token_mean"):
+                with self.subTest(weight=weight, reduction=reduction):
+                    # EOS scales the numerator only. Compute both reductions independently.
+                    nll = nn.functional.cross_entropy(head(hidden).transpose(1, 2), targets, reduction="none")
+                    sums = (nll * torch.where(targets == 10, weight, 1.0)).sum(1)
+                    expected = (sums / counts).mean() if reduction == "example_mean" else sums.sum() / counts.sum()
+                    actual = retrieval_loss(head, hidden.flatten(0, 1), labels, 10, weight, reduction)
+                    torch.testing.assert_close(actual, expected)
+                    inputs = (hidden, head.weight)
+                    torch.testing.assert_close(torch.autograd.grad(actual, inputs), torch.autograd.grad(expected, inputs))
+
+    def test_invalid_retrieval_loss_inputs(self):
+        head = nn.Linear(5, 11, bias=False)
+        hidden: Float[torch.Tensor, "2 5"] = torch.zeros(2, 5)
+        labels: Int[torch.Tensor, "2 2"] = torch.tensor([[1, 2], [1, -100]])
+        for weight in (-1.0, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "finite and nonnegative"):
+                retrieval_loss(head, hidden, labels, 10, weight)
+        with self.assertRaisesRegex(ValueError, "EOS token ID"):
+            retrieval_loss(head, hidden, labels, eos_weight=0.5)
+        with self.assertRaisesRegex(ValueError, "loss_reduction"):
+            retrieval_loss(head, hidden, labels, loss_reduction="sum")
         with self.assertRaisesRegex(ValueError, "supervised next tokens"):
-            retrieval_loss(head, torch.zeros(2, 5), torch.full((1, 3), -100), loss_reduction="example_mean")
+            retrieval_loss(head, hidden, labels, loss_reduction="example_mean")
 
     def test_padded_b2_b4_real_tokens_and_outer_gradients_match_independent_b1(self):
         for B in (2, 4):

@@ -20,7 +20,7 @@ from evaluation.taal.interventions import (
     donor_label_scores,
     memory_execution_controls,
 )
-from evaluation.taal.state_audit import fork_session_state, summarize
+from evaluation.taal.state_audit import fork_session_state
 from evaluation.taal.trace_contract import TraceEpisode, TraceToken
 from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder
 from tests import test_taal_trace_export as trace_fixture

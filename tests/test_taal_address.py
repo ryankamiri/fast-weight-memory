@@ -98,10 +98,10 @@ class AddressTests(unittest.TestCase):
             reconstruction(torch.tensor([float("nan")]), torch.ones(1))
 
     def test_end_to_end_snapshots_oracles_and_export_resume(self):
-        from transformers import AutoTokenizer
-        from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+        from tests.taal_fixtures import qwen_tokenizer
+        from data.legacy.taal_conflict_control import MODEL_ID
         from data.legacy.taal_state_probe import build_probe_examples
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
+        tokenizer = qwen_tokenizer()
         selected, donors = select_heldout(build_probe_examples(tokenizer), "test")
         examples = selected[:2]
         self.assertEqual(donors[examples[0]["example_id"]], examples[1])

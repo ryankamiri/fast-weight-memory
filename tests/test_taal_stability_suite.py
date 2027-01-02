@@ -1,5 +1,4 @@
 import copy
-import json
 import math
 from pathlib import Path
 import tempfile
@@ -28,6 +27,8 @@ from evaluation.taal.trace_export import (
 )
 from evaluation.taal.trace_contract import TraceEpisode
 from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
+from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from tests.test_taal_longmemeval import Tokenizer
 from training.config import load_config
 from training.engine import build_scheduler
@@ -336,15 +337,13 @@ class StabilityTests(unittest.TestCase):
             self.assertLess(row["relative_l2_error"], 1e-4)
 
     def test_length_construction_retains_fact_query_and_pair(self):
-        rows = [
-            json.loads(line)
-            for line in Path("data/taal_capacity_16_gap192.jsonl")
-            .read_text()
-            .splitlines()
-        ][:4]
+        rows = build_capacity_examples(qwen_tokenizer(), pairs=8, gap=192)[:4]
+        for pool, length in (([], 206), ([9], 205)):
+            with self.assertRaisesRegex(ValueError, "nonempty filler"):
+                length_examples(rows, pool, length)
         for length in (206, 1024):
             result = length_examples(rows, [9, 10, 11], length)
-            for old, new in zip(rows, result):
+            for old, new in zip(rows, result, strict=True):
                 self.assertEqual(len(new["input_ids"]), length)
                 self.assertEqual(new["input_ids"][:32], old["input_ids"][:32])
                 self.assertEqual(

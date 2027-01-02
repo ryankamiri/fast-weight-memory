@@ -1,8 +1,6 @@
 """Rolling retention, atomic recovery and exact restart after interrupted updates."""
 
 from dataclasses import asdict
-import json
-from pathlib import Path
 import signal
 from tempfile import TemporaryDirectory
 from threading import Event

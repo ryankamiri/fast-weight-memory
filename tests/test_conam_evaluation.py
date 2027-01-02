@@ -7,11 +7,12 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import numpy as np
 
 from evaluation.conam.archive import HERE, Archive
-from evaluation.conam.benchmarks import state_bytes
+from evaluation.conam.benchmarks import benchmarks, state_bytes
 from evaluation.conam.interventions import switched
 from evaluation.conam.metrics import complete, compound, percent, story_hit, stratified
 from evaluation.conam.reproduce import ARCHIVE, COLUMNS, TRACE, reproduce, verify
@@ -29,13 +30,31 @@ class MetricTests(unittest.TestCase):
         self.assertFalse(story_hit("qa1", "Where is she?", "garden", response))
 
     def test_complete_requires_all_queries(self):
-        hits = dict.fromkeys(range(4), True)
+        hits = dict.fromkeys([3, 0, 2, 1], True)
         self.assertTrue(complete(hits))
         hits[1] = False
         self.assertFalse(complete(hits))
-        del hits[1]
-        with self.assertRaisesRegex(ValueError, "Incomplete"):
-            complete(hits)
+        for indices in ([], [0, 1, 2], [0, 1, 2, 4], range(5)):
+            with self.subTest(indices=indices), self.assertRaisesRegex(ValueError, "Incomplete"):
+                complete(dict.fromkeys(indices, True))
+
+    def test_replay_rejects_inconsistent_prediction_rows(self):
+        case = dict(k="single", n=1, story=False, rows=[{"gold": "blue-sky"}])
+        locked = [dict(case, id=str(i)) for i in range(1120)]
+        header = "model,pid,j,gold,k,generated,native_tokens,state_bytes,hit\n"
+        valid = "CoNAM,0,0,blue-sky,single,Blue-Sky,10,32,1\n"
+        for error, rows in (
+            ("duplicate", valid * 2),
+            ("Invalid question index", valid.replace(",0,0,", ",0,-1,")),
+            ("Target mismatch", valid.replace("blue-sky", "wrong-gold")),
+            ("Retained state mismatch", valid.replace(",32,", ",8,")),
+            ("Scoring disagreement", valid.replace("Blue-Sky", "red-car")),
+        ):
+            archive = Mock()
+            archive.load.side_effect = [locked, []]
+            archive.read.return_value = (header + rows).encode()
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                benchmarks(archive, None, fast_elements=8)
 
     def test_percentages_round_half_away_from_zero(self):
         self.assertEqual(percent(27, 48), "56.3")
@@ -49,7 +68,12 @@ class MetricTests(unittest.TestCase):
         elements = 2 * 28 * 4 * 256 * 1024
         self.assertEqual(state_bytes("CoNAM", 16384, elements), 234881024)
         self.assertEqual(state_bytes("SWA1024", 4096, elements), 234881024)
-        self.assertEqual(state_bytes("SWA512", 512, elements), state_bytes("Full", 512, elements))
+        for window in (512, 1024):
+            for length in (window - 1, window, window + 1):
+                self.assertEqual(
+                    state_bytes(f"SWA{window}", length, elements),
+                    state_bytes("Full", min(window, length), elements),
+                )
         self.assertEqual(state_bytes("pure", 16384, elements), 50331648 + 2359296)
         self.assertEqual(state_bytes("hybrid", 1024, elements), 1024 * 24576 + 18874368 + 1769472)
 

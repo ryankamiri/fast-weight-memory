@@ -82,6 +82,19 @@ class SlidingKVCacheTests(unittest.TestCase):
             keys, _ = cache.update(x[..., :2, :], x[..., :2, :], i)
             torch.testing.assert_close(keys, x[..., :2, :])
 
+    def test_stale_position_after_eviction_allows_retry(self):
+        cache = SlidingWindowKVCache(1, 1)
+        cache.register_persistent(torch.arange(3), torch.tensor([False, True, False]))
+        x: Float[torch.Tensor, "1 1 4 1"] = torch.arange(4.0).reshape(1, 1, 4, 1)
+        cache.update(x[:, :, :3], x[:, :, :3], 0)
+        last = x[:, :, 3:]
+        with self.assertRaisesRegex(ValueError, "absolute token count"):
+            cache.update(last, last, 0, {"cache_position": torch.tensor([1])})
+        self.assertEqual(cache.get_seq_length(), 3)
+        keys, _ = cache.update(last, last, 0, {"cache_position": torch.tensor([3])})
+        torch.testing.assert_close(keys, x[:, :, [1, 3]])
+        torch.testing.assert_close(cache.layers[0].positions, torch.tensor([1]))
+
     def test_invalid_configuration(self):
         for window in (0, -1, True, 1.5):
             with self.assertRaises(ValueError):

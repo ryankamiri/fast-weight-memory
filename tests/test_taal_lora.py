@@ -4,14 +4,14 @@ from jaxtyping import Float, Int
 import torch
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.lora import LoRALinear
-from tests.test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
+from tests.taal_fixtures import tiny_config
 from training.train import configure_trainable_parameters
 
 class LoRATests(unittest.TestCase):
     def test_training_reload_and_cached_parity(self):
         torch.set_num_threads(1)
         torch.manual_seed(42)
-        config = TaalQwen3CausalLMTests().config(lora_rank=4, lora_alpha=8.0,
+        config = tiny_config(lora_rank=4, lora_alpha=8.0,
             execution_precision='fp32', memory_chunk_size=4, working_memory_size=4)
         model = TaalQwen3ForCausalLM(config)
         trainable = configure_trainable_parameters(model, 'taal_lora')
@@ -47,7 +47,7 @@ class LoRATests(unittest.TestCase):
     def test_pretrained_loading_preserves_base_and_zero_update(self):
         from transformers import Qwen3ForCausalLM
         from training.train import verify_loading
-        cfg=TaalQwen3CausalLMTests().config(lora_rank=4,lora_alpha=8)
+        cfg=tiny_config(lora_rank=4,lora_alpha=8)
         with tempfile.TemporaryDirectory() as path:
             base=Qwen3ForCausalLM(cfg)
             base.save_pretrained(path)
@@ -63,7 +63,7 @@ class LoRATests(unittest.TestCase):
         from training.config import OptimizerConfig
         from training.optimization import build_optimizer
         from training.engine import build_scheduler
-        cfg=TaalQwen3CausalLMTests().config(lora_rank=4)
+        cfg=tiny_config(lora_rank=4)
         model=TaalQwen3ForCausalLM(cfg)
         configure_trainable_parameters(model,'taal_lora')
         conf=SimpleNamespace(optimizer=OptimizerConfig(lr=3e-4,lora_lr_multiplier=.1),
@@ -75,7 +75,7 @@ class LoRATests(unittest.TestCase):
         self.assertEqual(sum(len(g['params']) for g in opt.param_groups),sum(p.requires_grad for p in model.parameters()))
 
     def test_lora_scope_requires_adapters(self):
-        model=TaalQwen3ForCausalLM(TaalQwen3CausalLMTests().config())
+        model=TaalQwen3ForCausalLM(tiny_config())
         with self.assertRaisesRegex(ValueError,'positive lora_rank'):
             configure_trainable_parameters(model,'taal_lora')
 
@@ -84,7 +84,7 @@ class LoRATests(unittest.TestCase):
         from types import SimpleNamespace
         from training.config import TaalModelConfig
         from training.train import load_initial_checkpoint
-        cfg=TaalQwen3CausalLMTests().config(execution_precision='fp32')
+        cfg=tiny_config(execution_precision='fp32')
         parent=TaalQwen3ForCausalLM(cfg).eval()
         with torch.no_grad():
             for n,p in parent.named_parameters():

@@ -20,7 +20,6 @@ from evaluation.taal.interventions import AUDIT_CONDITIONS, audit_conditions
 from evaluation.taal.query_write_replay import QueryWriteReplay
 from evaluation.taal.read_acquisition import FinalReadReplay, assert_same_state, evolve_shadow_writer
 from evaluation.taal.state_audit import clone_memory_states, fork_session_state
-from evaluation.taal.trace_export import TaalTraceRecorder
 from tests import test_taal_query_layer_reads as fixtures
 
 

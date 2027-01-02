@@ -5,12 +5,12 @@ import tempfile
 import unittest
 
 import torch
-from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+from data.legacy.taal_conflict_control import MODEL_ID
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.legacy.taal.acquisition_diagnostic import (
     STAGES, acquisition_rows, collect_acquisition, opposing_donors,
 )
@@ -18,7 +18,7 @@ from evaluation.taal.trace_export import TaalTraceExporter
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_state_audit
 from training.config import load_config
-from training.engine import Progress, build_scheduler, train
+from training.engine import build_scheduler, train
 from training.stopping import reached_validation_target
 from training.train import configure_trainable_parameters
 from data.dataloader import create_dataloader
@@ -28,7 +28,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
-        cls.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
+        cls.tokenizer = qwen_tokenizer()
         cls.examples = build_capacity_examples(cls.tokenizer)
         cls.root = Path(__file__).resolve().parents[1]
 

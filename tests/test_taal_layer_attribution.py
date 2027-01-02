@@ -13,9 +13,12 @@ import unittest
 from unittest.mock import patch
 
 from jaxtyping import Int
+import pytest
 import torch
 import yaml
 
+from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import AUDIT_CONDITIONS, ReadCrossPolicy, audit_conditions
 from evaluation.taal.query_write_replay import QueryWriteReplay
@@ -153,17 +156,26 @@ class TaalLayerAttributionTests(unittest.TestCase):
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         guard = launcher.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
         fingerprint = "285dab0ad8f638d95caefb283aeb67598ca959105974e57453a8e925a4359100"
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as sandbox:
             path = Path(folder)
+            sandbox.chdir(path)
+            dataset = path / "data/taal_capacity_16_gap192.jsonl"
+            dataset.parent.mkdir()
+            rows = build_capacity_examples(qwen_tokenizer(), pairs=8, gap=192)
+            dataset.write_text("".join(json.dumps(row) + "\n" for row in rows))
             (path / "config.json").write_text(json.dumps({"num_hidden_layers": 28, "working_memory_size": 32, "memory_chunk_size": 1}))
             (path / "training_metadata.json").write_text(json.dumps({"progress": {"step": 449}, "reason": "signal"}))
             with (patch("sys.argv", ["guard", folder]),
                   patch("evaluation.taal.prefix_store.checkpoint_fingerprint", return_value=fingerprint),
                   redirect_stdout(io.StringIO())):
-                exec(compile(guard, "launcher-parent-guard", "exec"), {})
+                check = compile(guard, "launcher-parent-guard", "exec")
+                exec(check, {})
+                dataset.write_text("{}\n")
+                with self.assertRaisesRegex(ValueError, "Dataset differs"):
+                    exec(check, {})
                 (path / "training_metadata.json").write_text(json.dumps({"progress": {"step": 425}, "reason": "signal"}))
                 with self.assertRaisesRegex(ValueError, "final449"):
-                    exec(compile(guard, "launcher-parent-guard", "exec"), {})
+                    exec(check, {})
         suffix = launcher[launcher.index('python -m utils.explorer_preflight'):]
         for failing in ("none", "preflight", "audit"):
             commands = """set -e

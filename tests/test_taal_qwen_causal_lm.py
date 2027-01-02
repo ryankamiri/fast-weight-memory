@@ -12,7 +12,7 @@ from architectures.taal.qwen.causal_lm import (
     TaalQwen3CausalLMOutput,
     TaalQwen3ForCausalLM,
 )
-from architectures.taal.qwen.configuration import TaalQwen3Config
+from tests.taal_fixtures import assert_memory_state_equal, assert_session_state_equal, tiny_config
 
 
 class TaalQwen3CausalLMTests(unittest.TestCase):
@@ -20,121 +20,17 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         torch.manual_seed(37)
         self.ids: Int[torch.Tensor, "1 11"] = torch.randint(0, 40, (1, 11))
 
-    def config(self, **kwargs):
-        options = dict(
-            vocab_size=40,
-            hidden_size=16,
-            intermediate_size=24,
-            num_hidden_layers=1,
-            num_attention_heads=4,
-            num_key_value_heads=2,
-            head_dim=4,
-            attention_dropout=0.0,
-            working_memory_size=4,
-            max_persistent_kv_tokens=2,
-            memory_dim=8,
-            memory_depth=2,
-            memory_conv_kernel_size=2,
-            memory_chunk_size=1,
-            memory_initial_forget=0.01,
-            memory_initial_momentum=0.9,
-            memory_initial_write_strength=0.1,
-            num_persistent_tokens=2,
-            eos_token_id=39,
-        )
-        options.update(kwargs)
-        config = TaalQwen3Config(**options)
-        config._attn_implementation = "sdpa"
-        return config
-
-    @staticmethod
-    def assert_memory_state_equal(actual, expected):
-        for collection in ("weights", "momentum"):
-            actual_values = getattr(actual, collection)
-            expected_values = getattr(expected, collection)
-            for name in actual_values:
-                torch.testing.assert_close(actual_values[name], expected_values[name])
-        for name in (
-            "query_conv_history",
-            "key_conv_history",
-            "value_conv_history",
-        ):
-            actual_history = getattr(actual, name)
-            expected_history = getattr(expected, name)
-            if actual_history is None or expected_history is None:
-                if actual_history is not expected_history:
-                    raise AssertionError(f"{name} differs")
-            else:
-                torch.testing.assert_close(actual_history, expected_history)
-        self_pending = actual.pending_gradient
-        other_pending = expected.pending_gradient
-        if self_pending is None or other_pending is None:
-            if self_pending is not other_pending:
-                raise AssertionError("pending gradients differ")
-        else:
-            for name in self_pending:
-                torch.testing.assert_close(self_pending[name], other_pending[name])
-        if actual.pending_input_sum is None or expected.pending_input_sum is None:
-            if actual.pending_input_sum is not expected.pending_input_sum:
-                raise AssertionError("pending input sums differ")
-        else:
-            torch.testing.assert_close(
-                actual.pending_input_sum,
-                expected.pending_input_sum,
-            )
-        if actual.pending_count != expected.pending_count:
-            raise AssertionError("pending counts differ")
-
-    def assert_session_state_equal(self, actual, expected):
-        self.assertEqual(actual.tokens_seen, expected.tokens_seen)
-        self.assertEqual(set(actual.memory_states), set(expected.memory_states))
-        for layer_index in actual.memory_states:
-            self.assert_memory_state_equal(
-                actual.memory_states[layer_index],
-                expected.memory_states[layer_index],
-            )
-        for actual_layer, expected_layer in zip(
-            actual.past_key_values.layers,
-            expected.past_key_values.layers,
-        ):
-            torch.testing.assert_close(actual_layer.keys, expected_layer.keys)
-            torch.testing.assert_close(actual_layer.values, expected_layer.values)
-            torch.testing.assert_close(actual_layer.positions, expected_layer.positions)
-            torch.testing.assert_close(
-                actual_layer.is_persistent,
-                expected_layer.is_persistent,
-            )
-
     @staticmethod
     def memory_state_shapes(state):
-        shapes = {}
-        for layer_index, memory_state in state.memory_states.items():
-            layer_shapes = {}
-            for collection_name in ("weights", "momentum", "pending_gradient"):
-                collection = getattr(memory_state, collection_name)
-                layer_shapes[collection_name] = (
-                    None
-                    if collection is None
-                    else {
-                        name: tuple(value.shape)
-                        for name, value in collection.items()
-                    }
-                )
-            for tensor_name in (
-                "pending_input_sum",
-                "query_conv_history",
-                "key_conv_history",
-                "value_conv_history",
-            ):
-                value = getattr(memory_state, tensor_name)
-                layer_shapes[tensor_name] = (
-                    None if value is None else tuple(value.shape)
-                )
-            shapes[layer_index] = layer_shapes
-        return shapes
+        def shape(value):
+            if isinstance(value, dict):
+                return {name: shape(tensor) for name, tensor in value.items()}
+            return tuple(value.shape) if isinstance(value, torch.Tensor) else value
+
+        return {layer: shape(vars(memory)) for layer, memory in state.memory_states.items()}
 
     def test_logits_shifted_and_bridge_losses(self):
-        model = TaalQwen3ForCausalLM(self.config()).train()
+        model = TaalQwen3ForCausalLM(tiny_config()).train()
         labels = self.ids.clone()
         labels[:, 3] = -100
         result = model(
@@ -181,21 +77,21 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
 
     def test_read_ablation_preserves_writes_but_changes_logits(self):
-        model = TaalQwen3ForCausalLM(self.config()).eval()
+        model = TaalQwen3ForCausalLM(tiny_config()).eval()
         with torch.no_grad():
             model.model.layers[0].taal.residual_gate.fill_(1.0)
         with torch.inference_mode():
             reads_off = model(self.ids, memory_read_scale=0.0)
             reads_on = model(self.ids, memory_read_scale=1.0)
 
-        self.assert_memory_state_equal(
+        assert_memory_state_equal(
             reads_off.state.memory_states[0],
             reads_on.state.memory_states[0],
         )
         self.assertFalse(torch.equal(reads_off.logits, reads_on.logits))
 
     def test_delayed_loss_reaches_frozen_taal_path(self):
-        model = TaalQwen3ForCausalLM(self.config()).train()
+        model = TaalQwen3ForCausalLM(tiny_config()).train()
         for name, parameter in model.named_parameters():
             parameter.requires_grad_(".taal." in name)
         with torch.no_grad():
@@ -237,7 +133,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
 
         for C in (4, 8):
             with self.subTest(C=C):
-                model = TaalQwen3ForCausalLM(self.config(
+                model = TaalQwen3ForCausalLM(tiny_config(
                     memory_chunk_size=C, num_persistent_tokens=8,
                 )).train()
                 trainable = configure_trainable_parameters(model, "taal_only")
@@ -266,7 +162,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_blocked_prefill_inserts_learned_prefix_once(self):
-        model = TaalQwen3ForCausalLM(self.config()).eval()
+        model = TaalQwen3ForCausalLM(tiny_config()).eval()
         model.model.layers[0].taal.residual_gate.fill_(0.75)
         persistent_mask: Bool[torch.Tensor, "S"] = torch.arange(self.ids.shape[1]) < 2
         expected = model(
@@ -284,7 +180,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
 
         torch.testing.assert_close(actual.logits, expected.logits)
-        self.assert_memory_state_equal(
+        assert_memory_state_equal(
             actual.state.memory_states[0],
             expected.state.memory_states[0],
         )
@@ -297,7 +193,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_long_session_keeps_kv_and_memory_state_bounded(self):
-        model = TaalQwen3ForCausalLM(self.config()).eval()
+        model = TaalQwen3ForCausalLM(tiny_config()).eval()
         state = None
         memory_shapes = None
         for turn in range(20):
@@ -329,7 +225,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
     @torch.inference_mode()
     def test_irregular_prefill_splits_preserve_partial_memory_chunks(self):
         model = TaalQwen3ForCausalLM(
-            self.config(
+            tiny_config(
                 memory_chunk_size=4,
                 memory_conv_kernel_size=3,
             )
@@ -348,13 +244,13 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
 
         torch.testing.assert_close(actual.logits, expected.logits)
-        self.assert_session_state_equal(actual.state, expected.state)
+        assert_session_state_equal(actual.state, expected.state)
         self.assertEqual(actual.state.memory_states[0].pending_count, 1)
 
     @torch.inference_mode()
     def test_every_layer_prepends_once_per_utterance_not_per_execution_block(self):
         model = TaalQwen3ForCausalLM(
-            self.config(num_hidden_layers=2)
+            tiny_config(num_hidden_layers=2)
         ).eval()
         input_lengths = {layer_idx: [] for layer_idx in range(2)}
         handles = []
@@ -395,7 +291,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
 
     @torch.inference_mode()
     def test_generation_matches_manual_stateful_decode(self):
-        model = TaalQwen3ForCausalLM(self.config()).eval()
+        model = TaalQwen3ForCausalLM(tiny_config()).eval()
         model.model.layers[0].taal.residual_gate.fill_(0.5)
         prompt = self.ids[:, :7]
         generated = model.generate(
@@ -420,13 +316,13 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
             )
         torch.testing.assert_close(generated.token_ids, torch.cat(expected, dim=1))
         self.assertEqual(generated.state.tokens_seen, 10)
-        self.assert_memory_state_equal(
+        assert_memory_state_equal(
             generated.state.memory_states[0],
             manual.state.memory_states[0],
         )
 
     def test_configured_update_controls_survive_model_initialization(self):
-        model = TaalQwen3ForCausalLM(self.config())
+        model = TaalQwen3ForCausalLM(tiny_config())
         memory = model.model.layers[0].taal.neural_memory
         self.assertAlmostEqual(memory.forget_projection.bias.sigmoid().item(), 0.01)
         self.assertAlmostEqual(memory.momentum_projection.bias.sigmoid().item(), 0.9)
@@ -436,7 +332,7 @@ class TaalQwen3CausalLMTests(unittest.TestCase):
         )
 
     def test_loads_native_qwen_causal_lm_weights(self):
-        config = self.config()
+        config = tiny_config()
         native = Qwen3ForCausalLM(Qwen3Config.from_dict(config.to_dict())).eval()
         with tempfile.TemporaryDirectory() as folder:
             native.save_pretrained(folder)

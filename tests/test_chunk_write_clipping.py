@@ -10,7 +10,7 @@ from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import NeuralMemory
 from test_neural_memory import always_vmap_chunk_gradient
 from test_taal_minibatch import memory_tensors
-from test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
+from tests.taal_fixtures import tiny_config
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 
 
@@ -80,7 +80,7 @@ class ChunkWriteClippingTests(unittest.TestCase):
     def test_qwen_clipped_chunks_match_training_and_cached_decode(self):
         ids: Int[torch.Tensor, "1 12"] = torch.tensor([list(range(1, 12)) + [39]])
         for C in (4, 8):
-            model = TaalQwen3ForCausalLM(TaalQwen3CausalLMTests().config(
+            model = TaalQwen3ForCausalLM(tiny_config(
                 num_hidden_layers=2, memory_chunk_size=C, memory_max_write_grad_norm=1e-5,
                 memory_conv_kernel_size=4, max_persistent_kv_tokens=0))
             with torch.no_grad():

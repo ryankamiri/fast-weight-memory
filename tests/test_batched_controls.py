@@ -1,4 +1,3 @@
-import copy
 import unittest
 
 import torch
@@ -6,21 +5,21 @@ import torch
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.shared.batched_generation import capture_equal_length_generation
 from evaluation.legacy.taal.batched_controls import capture_controls, fork_memory_control
-from test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
+from tests.taal_fixtures import assert_session_state_equal, tiny_config
 
 
 class BatchedControlsTests(unittest.TestCase):
     def test_partial_chunk_identity_and_recipient_KV(self):
         torch.set_num_threads(1)
         torch.manual_seed(17)
-        model = TaalQwen3ForCausalLM(TaalQwen3CausalLMTests().config(
+        model = TaalQwen3ForCausalLM(tiny_config(
             memory_chunk_size=8, max_persistent_kv_tokens=0)).eval()
         rows = [dict(group_id='family',answer=str(i),prompt_input_ids=[2,3+i,7,8,9,10,11],
                      metadata={'query_start_token':4}) for i in range(4)]
         with torch.inference_mode():
             prefix = model.prefill(torch.tensor([r['prompt_input_ids'][:4] for r in rows]),execution_block_size=4)
             own = fork_memory_control(prefix.state, list(range(4)))
-            TaalQwen3CausalLMTests().assert_session_state_equal(own,prefix.state)
+            assert_session_state_equal(own,prefix.state)
             donor = fork_memory_control(prefix.state,[1,2,3,0])
             for a,b in zip(donor.past_key_values.layers,prefix.state.past_key_values.layers):
                 torch.testing.assert_close(a.keys,b.keys)

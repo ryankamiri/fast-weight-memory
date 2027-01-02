@@ -10,6 +10,7 @@ from torch.nn import functional as F
 
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import ChunkGradientResult, MemoryMLPResult, NeuralMemory
+from tests.taal_fixtures import assert_memory_state_equal
 
 
 def always_vmap_gradient(
@@ -94,18 +95,6 @@ class NeuralMemoryTests(unittest.TestCase):
         )
         self.inputs: Float[torch.Tensor, "2 6 4"] = torch.randn(2, 6, 4)
 
-    def _assert_states_close(self, actual, expected):
-        for field_name, expected_value in vars(expected).items():
-            actual_value = getattr(actual, field_name)
-            if isinstance(expected_value, dict):
-                self.assertEqual(actual_value.keys(), expected_value.keys())
-                for name, value in expected_value.items():
-                    torch.testing.assert_close(actual_value[name], value)
-            elif isinstance(expected_value, torch.Tensor):
-                torch.testing.assert_close(actual_value, expected_value)
-            else:
-                self.assertEqual(actual_value, expected_value)
-
     def test_split_once_matches_indexing_outputs_states_and_delayed_gradients(self):
         for B, C in ((1, 1), (2, 1), (1, 3), (2, 3)):
             for frozen_initial_weights in (False, True):
@@ -128,7 +117,7 @@ class NeuralMemoryTests(unittest.TestCase):
                             reference_inputs, write_mask=write_mask
                         )
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
                     output[:, -1].square().mean().backward()
                     expected_output[:, -1].square().mean().backward()
@@ -175,7 +164,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         expected_outputs.append(token_output)
                     expected_output = torch.cat(expected_outputs, dim=1)
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
                     self.assertEqual(state.pending_count, 3)
                     output[:, -1].square().mean().backward()
                     expected_output[:, -1].square().mean().backward()
@@ -231,7 +220,7 @@ class NeuralMemoryTests(unittest.TestCase):
                         )
                     outputs.append(output)
                     expected_outputs.append(expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
                 output = torch.cat(outputs, dim=1)
                 expected_output = torch.cat(expected_outputs, dim=1)
@@ -261,7 +250,7 @@ class NeuralMemoryTests(unittest.TestCase):
                                 inputs, write_mask=write_mask
                             )
                     torch.testing.assert_close(output, expected_output)
-                    self._assert_states_close(state, expected_state)
+                    assert_memory_state_equal(state, expected_state)
 
     def test_batched_writes_and_reads_skip_vmap(self):
         memory = NeuralMemory(self.config).train()

@@ -16,13 +16,13 @@ from unittest.mock import patch
 
 from jaxtyping import Float
 import torch
-from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import audit_conditions
 from evaluation.taal.training_trace import export_training_traces
@@ -46,7 +46,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
-        cls.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
+        cls.tokenizer = qwen_tokenizer()
         cls.examples = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
 
     def test_reference_preserves_d_except_explicit_matching_controls(self):

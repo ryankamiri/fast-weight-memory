@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import patch
 
 import torch
-from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import audit_conditions
 from evaluation.taal.training_trace import export_training_traces
@@ -38,9 +38,7 @@ class TaalCapacitySweepTests(unittest.TestCase):
     def setUpClass(cls):
         torch.set_num_threads(1)
         cls.root = Path(__file__).resolve().parents[1]
-        cls.tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_ID, revision=MODEL_REVISION, local_files_only=True,
-        )
+        cls.tokenizer = qwen_tokenizer()
         cls.examples = {
             name: build_capacity_examples(cls.tokenizer, pairs=pairs, gap=gap)
             for name, pairs, gap in CASES

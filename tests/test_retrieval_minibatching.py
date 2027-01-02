@@ -19,7 +19,7 @@ from training.engine import Accumulation, Progress, forward_batch, train
 from training.resume import TrainingState
 from training.train import configure_trainable_parameters
 from test_acquisition_training import RECIPE, fixture_config, reset_rng
-from test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
+from tests.taal_fixtures import tiny_config
 
 
 def rows():
@@ -31,7 +31,7 @@ def rows():
 
 
 def training_fixture(config):
-    model_config = TaalQwen3CausalLMTests().config(
+    model_config = tiny_config(
         execution_precision="fp32", max_persistent_kv_tokens=0,
         memory_max_write_grad_norm=1.0,
     )

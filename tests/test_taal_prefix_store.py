@@ -1,5 +1,4 @@
 import copy
-from dataclasses import fields
 import gzip
 import io
 import json
@@ -18,6 +17,7 @@ from evaluation.taal import state_audit
 from evaluation.taal.prefix_store import PrefixStore, PrefixTrace, checkpoint_fingerprint
 from evaluation.taal.state_audit import AUDIT_CONDITIONS, fork_session_state
 from evaluation.taal.trace_export import TaalTraceRecorder
+from tests.taal_fixtures import assert_memory_state_equal
 
 
 class TaalPrefixStoreTests(unittest.TestCase):
@@ -51,17 +51,7 @@ class TaalPrefixStoreTests(unittest.TestCase):
     def assert_memory_equal(self, expected, actual):
         self.assertEqual(set(expected), set(actual))
         for layer in expected:
-            for field in fields(expected[layer]):
-                left = getattr(expected[layer], field.name)
-                right = getattr(actual[layer], field.name)
-                if isinstance(left, dict):
-                    self.assertEqual(set(left), set(right))
-                    for name in left:
-                        torch.testing.assert_close(left[name], right[name], atol=0, rtol=0)
-                elif isinstance(left, torch.Tensor):
-                    torch.testing.assert_close(left, right, atol=0, rtol=0)
-                else:
-                    self.assertEqual(left, right)
+            assert_memory_state_equal(actual[layer], expected[layer], atol=0, rtol=0)
 
     @torch.inference_mode()
     def test_restore_preserves_all_six_condition_scores_and_prefix_trace(self):

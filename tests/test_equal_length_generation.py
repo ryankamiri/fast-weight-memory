@@ -10,7 +10,7 @@ import torch
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.shared.batched_generation import capture_equal_length_generation
 from evaluation.shared.generation import capture_generation
-import test_taal_qwen_causal_lm
+from tests.taal_fixtures import tiny_config
 
 
 @contextmanager
@@ -31,7 +31,7 @@ class EqualLengthGenerationTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(1)
         torch.manual_seed(73)
-        self.model = TaalQwen3ForCausalLM(test_taal_qwen_causal_lm.TaalQwen3CausalLMTests().config(
+        self.model = TaalQwen3ForCausalLM(tiny_config(
             num_hidden_layers=2, memory_max_write_grad_norm=1.0, memory_pre_rmsnorm=True,
             max_persistent_kv_tokens=0)).eval()
         with torch.no_grad():

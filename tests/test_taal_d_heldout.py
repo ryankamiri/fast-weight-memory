@@ -11,16 +11,15 @@ import unittest
 from unittest.mock import patch
 
 import torch
-from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
-from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_d_heldout import (
     D_CHECKPOINT_SHA256, EXPERIMENTS, build_heldout_examples,
     dataset_metadata, dataset_text,
 )
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.legacy.taal.heldout import summarize_heldout, verify_inputs
 from evaluation.taal.interventions import audit_conditions
@@ -32,9 +31,7 @@ class TaalDHeldoutTests(unittest.TestCase):
     def setUpClass(cls):
         torch.set_num_threads(1)
         cls.root = Path(__file__).resolve().parents[1]
-        cls.tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_ID, revision=MODEL_REVISION, local_files_only=True,
-        )
+        cls.tokenizer = qwen_tokenizer()
         cls.base = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
         cls.datasets = {name: build_heldout_examples(cls.tokenizer, name) for name in EXPERIMENTS}
 

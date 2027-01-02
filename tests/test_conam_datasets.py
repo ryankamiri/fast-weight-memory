@@ -11,8 +11,9 @@ import textwrap
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
-from data.conam.evaluation import COMPARISONS, EXTENSION, pack, split_recurrent
+from data.conam.evaluation import COMPARISONS, EXTENSION, baseline_inputs, pack, split_recurrent
 from data.conam.reproduce import check_outputs, reproduce, verify
 from data.conam.ruler import candidates, phrases
 from data.conam.sources import MANIFESTS, manifest
@@ -81,7 +82,23 @@ class DatasetTests(unittest.TestCase):
     def test_recurrent_limit_includes_trim_generation_cap_and_all_queries(self):
         one = {"n": 2, "ctx": [1] * 2040, "rows": [{"trim": 2, "q": [2], "cap": 9}]}
         two = {**one, "rows": [*one["rows"], {"trim": 1, "q": [2], "cap": 9}]}
-        self.assertEqual(split_recurrent([one, two]), ([one], [two]))
+        long = {**one, "n": 4}
+        self.assertEqual(split_recurrent([one, two, long]), ([one], [two, long]))
+
+    def test_joint_tokenization_replaces_at_most_three_context_tokens(self):
+        record = dict(id="boundary", n=1, story=False, text="abc", rows=[dict(text="?", q=[9], cap=9)])
+        tokenizer = Mock()
+        context = [1, 2, 3, 4]
+        for trim in (0, 1, 3, 4):
+            joint = context[:4 - trim] + [5, 6]
+            tokenizer.encode.side_effect = [Mock(ids=context), Mock(ids=joint)]
+            if trim == 4:
+                with self.assertRaisesRegex(ValueError, "Unstable tokenizer boundary"):
+                    baseline_inputs("pure", tokenizer, [record])
+                continue
+            result, = baseline_inputs("pure", tokenizer, [record])
+            self.assertEqual(result["ctx"], context)
+            self.assertEqual(result["rows"], [{"trim": trim, "q": [5, 6], "cap": 9}])
 
     def test_gzip_roundtrip_is_deterministic(self):
         records = [{"value": "π", "ctx": [17, 19]}]
@@ -114,7 +131,8 @@ class DatasetTests(unittest.TestCase):
             self.assertEqual(marker.read_text(), "protected")
 
     @unittest.skipUnless(
-        importlib.util.find_spec("modal"), "requires the cloud package for offline imports"
+        (ROOT / "scripts").is_dir() and importlib.util.find_spec("modal"),
+        "requires local scripts and the cloud package for offline imports",
     )
     def test_runtime_imports_without_data_or_evaluation(self):
         # A fresh interpreter prevents module cache hits hiding a transitive dependency.

@@ -11,13 +11,13 @@ import unittest
 from unittest.mock import patch
 
 import torch
-from transformers import AutoTokenizer
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.legacy.taal import normalization_training_audit
 from evaluation.legacy.taal.decoder_diagnostic import FixedReplaySource
@@ -42,7 +42,7 @@ class NormalizationTrainingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
-        cls.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
+        cls.tokenizer = qwen_tokenizer()
         cls.examples = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
 
     def test_only_normalization_differs_with_matched_d_budget(self):
@@ -169,14 +169,18 @@ class NormalizationTrainingTests(unittest.TestCase):
                 model = TaalQwen3ForCausalLM(config).eval()
                 initialize_taal_gates(model, 0.05)
                 config.save_pretrained(root)
-                with (patch.object(normalization_training_audit, "load_replay_source", return_value=source),
+                with (patch.object(normalization_training_audit, "subprocess") as git,
+                      patch.object(normalization_training_audit, "load_replay_source", return_value=source),
                       patch.object(normalization_training_audit, "checkpoint_fingerprint", return_value="new-trained"),
                       patch.object(normalization_training_audit.AutoTokenizer, "from_pretrained",
                                    return_value=test_taal_longmemeval.Tokenizer()),
                       patch.object(normalization_training_audit, "load_model", return_value=model) as load,
                       patch.object(model, "to", return_value=model),
                       patch.object(torch.cuda, "get_device_name", return_value="CPU fixture")):
+                    git.check_output.return_value = "a" * 40 + "\n"
                     reports = normalization_training_audit.run_long_probe(root, arm, root, root / "probe")
+                git.check_output.assert_called_once_with(["git", "rev-parse", "HEAD"], text=True)
+                self.assertEqual(json.loads((root / "probe/manifest.json").read_text())["commit"], "a" * 40)
                 self.assertEqual(load.call_args.args[1].memory_pre_rmsnorm, inputs)
                 self.assertEqual(load.call_args.args[1].memory_mlp_output_layernorm, outputs)
                 self.assertEqual(reports["fixed"]["status"], "finite_replay")

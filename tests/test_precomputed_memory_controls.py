@@ -12,7 +12,7 @@ from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import NeuralMemory, TokenUpdateControls
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.taal.query_write_replay import QueryWriteReplay
-import test_taal_qwen_causal_lm
+from tests.taal_fixtures import assert_memory_state_equal, tiny_config
 
 
 class PrecomputedMemoryControlsTests(unittest.TestCase):
@@ -30,16 +30,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
 
     def states_close(self, actual, expected, exact=False):
         tolerance = {"atol": 0, "rtol": 0} if exact else {"atol": 2e-6, "rtol": 2e-4}
-        for field, value in vars(expected).items():
-            other = getattr(actual, field)
-            if isinstance(value, dict):
-                self.assertEqual(value.keys(), other.keys())
-                for name in value:
-                    torch.testing.assert_close(other[name], value[name], **tolerance)
-            elif isinstance(value, torch.Tensor):
-                torch.testing.assert_close(other, value, **tolerance)
-            else:
-                self.assertEqual(other, value)
+        assert_memory_state_equal(actual, expected, **tolerance)
 
     def test_forward_outer_gradients_and_Adam_match_token_controls(self):
         for B, S, depth, clip in ((1, 1, 1, None), (2, 17, 3, 1e-5), (16, 17, 2, 0.01), (1, 320, 2, 0.01)):
@@ -163,7 +154,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
                     torch.testing.assert_close(left[2][name], right[2][name])
 
     def test_execution_flag_not_saved_and_replay_restores_it_on_error(self):
-        model = TaalQwen3ForCausalLM(test_taal_qwen_causal_lm.TaalQwen3CausalLMTests().config(num_hidden_layers=2)).eval()
+        model = TaalQwen3ForCausalLM(tiny_config(num_hidden_layers=2)).eval()
         for layer in model.model.layers:
             layer.taal.neural_memory.precompute_controls = True
         with self.assertRaisesRegex(RuntimeError, 'fixture'):
@@ -178,7 +169,7 @@ class PrecomputedMemoryControlsTests(unittest.TestCase):
             self.assertEqual(set(restored.state_dict()), set(model.state_dict()))
 
     def test_qwen_checkpointed_backward_and_cached_generation_match(self):
-        reference = TaalQwen3ForCausalLM(test_taal_qwen_causal_lm.TaalQwen3CausalLMTests().config(
+        reference = TaalQwen3ForCausalLM(tiny_config(
             num_hidden_layers=2, memory_max_write_grad_norm=0.01, memory_pre_rmsnorm=True))
         with torch.no_grad():
             for layer in reference.model.layers:

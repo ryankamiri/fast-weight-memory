@@ -60,11 +60,11 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(memory._update, original)
 
     def test_competing_data_and_end_to_end_trace_export(self):
-        from transformers import AutoTokenizer
-        from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
+        from tests.taal_fixtures import qwen_tokenizer
+        from data.legacy.taal_conflict_control import MODEL_ID
         from data.legacy.taal_interference import build_interference_examples
         from evaluation.taal.lifecycle import lifecycle_boundaries
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, local_files_only=True)
+        tokenizer = qwen_tokenizer()
         rows = build_interference_examples(tokenizer)
         self.assertEqual(len(rows), 384)
         for neutral, competing in zip(rows[::2], rows[1::2]):

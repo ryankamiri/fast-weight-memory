@@ -10,8 +10,7 @@ from architectures.taal.gated_delta import GatedDeltaAdapter, gated_delta_rule
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.shared.backends import QwenBackend
-from tests.test_retrieval_exposure import TinyTokenizer
-from tests.test_taal_qwen_causal_lm import TaalQwen3CausalLMTests
+from tests.taal_fixtures import TinyTokenizer, tiny_config
 from training.train import configure_trainable_parameters, verify_loading
 from data.dataloader import CausalLMCollator
 
@@ -75,7 +74,7 @@ class GatedDeltaTests(unittest.TestCase):
         torch.testing.assert_close(layer(inputs, memory_read_scale=0.0)[0], inputs)
 
     def test_host_full_cached_checkpoint_gradients_and_pretrained_initialization(self):
-        config = TaalQwen3CausalLMTests().config(adapter_type="gated_delta", num_persistent_tokens=0,
+        config = tiny_config(adapter_type="gated_delta", num_persistent_tokens=0,
             memory_dim=8, memory_conv_kernel_size=4, working_memory_size=4,
             execution_precision="fp32", max_persistent_kv_tokens=0)
         model = TaalQwen3ForCausalLM(config)
@@ -115,7 +114,7 @@ class GatedDeltaTests(unittest.TestCase):
             self.assertTrue(all(torch.isfinite(p).all() for p in fresh.parameters()))
 
     def test_long_host_prefill_partitions_and_decode_agree(self):
-        config = TaalQwen3CausalLMTests().config(adapter_type="gated_delta", num_persistent_tokens=0,
+        config = tiny_config(adapter_type="gated_delta", num_persistent_tokens=0,
             memory_dim=8, memory_conv_kernel_size=4, working_memory_size=128,
             execution_precision="fp32", max_persistent_kv_tokens=0)
         model = TaalQwen3ForCausalLM(config).eval()
@@ -131,7 +130,7 @@ class GatedDeltaTests(unittest.TestCase):
                     torch.testing.assert_close(prefix.logits, reference[:, index:index+1], atol=2e-5, rtol=2e-4)
 
     def test_variable_length_static_training_ignores_write_mask_only(self):
-        config = TaalQwen3CausalLMTests().config(adapter_type="static", num_persistent_tokens=0,
+        config = tiny_config(adapter_type="static", num_persistent_tokens=0,
             static_adapter_width=9, execution_precision="fp32", max_persistent_kv_tokens=0)
         model = TaalQwen3ForCausalLM(config)
         parameters = configure_trainable_parameters(model, "taal_only")

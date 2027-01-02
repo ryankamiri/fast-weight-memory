@@ -8,11 +8,9 @@ import io
 
 from jaxtyping import Float, Int
 import torch
-from datasets import Dataset
 from unittest.mock import patch
 
 from data.dataloader import BridgeMemoryCollator, create_dataloader
-from data.legacy.taal_state_probe import build_probe_examples
 from evaluation.taal.interventions import audit_conditions, memory_execution_controls
 from evaluation.taal.state_audit import fork_session_state
 from evaluation.legacy.taal.state_readout_probe import (
@@ -101,10 +99,13 @@ class EarlyStateAccessTests(unittest.TestCase):
         self.assertTrue(bool(batch["write_mask"][:, :11].all()))
         self.assertFalse(bool(batch["write_mask"][:, 11:].any()))
         config = load_config("training/configs/taal/qwen3_0_6b_conflict_no_fresh_query.yaml")
-        source = Dataset.from_list(rows).to_iterable_dataset()
-        with patch("data.dataloader.load_dataset", return_value=source):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "episodes.jsonl"
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            config.data.dataset_id = str(source)
             loader = create_dataloader(config.data, config.data.train, config.loss, shuffle=False, seed=42)
-        self.assertTrue(all("write_mask" in row for row in loader))
+            masks = torch.cat([item["write_mask"] for item in loader])
+            torch.testing.assert_close(masks, batch["write_mask"])
         with self.assertRaisesRegex(ValueError, "final_query_position"):
             collator([{key: value for key, value in rows[0].items() if key != "final_query_position"}])
         recorder = TaalTraceRecorder(self.model, [0, 1], 14)
