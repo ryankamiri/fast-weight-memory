@@ -91,7 +91,7 @@ CPU tests cover prompt/scorer semantics, multi-token and EOS generation, legacy 
 
 ## Missing-information diagnostic
 
-Generate the separate controlled abstention slice with `uv run python -m data.legacy.controlled_abstention`, then use `evaluation/configs/shared/controlled_abstention.yaml` with the intended checkpoint. It pairs present and absent queried keys and counterbalances each key's role across contexts. The default creates 128 questions; keep the whole `pair_id` together when splitting.
+This historical diagnostic requires the local `data/legacy/` archive. Generate the separate controlled abstention slice with `uv run python -m data.legacy.controlled_abstention`, then use `evaluation/configs/shared/controlled_abstention.yaml` with the intended checkpoint. It pairs present and absent queried keys and counterbalances each key's role across contexts. The default creates 128 questions; keep the whole `pair_id` together when splitting.
 
 Rows declare `metadata.answerable` and `metadata.abstention_response`; the prompt explicitly requests that response (`UNKNOWN`) when absent. Reports separate correct abstention on missing keys from false abstention on present keys, alongside overall exact match and joint prefix correctness. This is strict protocol scoring, not LongMemEval's free-form judge. Existing controlled rows without these annotations keep their original metrics. No model results have been measured for this slice.
 

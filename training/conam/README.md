@@ -18,6 +18,9 @@ model on synthetic data for four CPU updates. Each training run writes its
 recipe and one checkpoint per completed stage to a new directory. The
 checkpoints contain the trained parameters, separate decoder and AdamW state.
 The frozen backbone and deterministic codebook are rebuilt on load.
+To [answer questions](../../README.md#try-it-on-cpu), retain the run's
+`recipe.json` and final stage checkpoint together. The reader loads the
+separately optimized decoder and checks the stage and recipe identity.
 
 ## Train one specialist
 

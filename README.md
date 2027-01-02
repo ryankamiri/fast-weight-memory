@@ -1,151 +1,100 @@
-# Fast-Weight Memory
+# CoNAM
 
-**Persistent neural memory for language models with bounded context.**
+CoNAM augments a pretrained Qwen3 Transformer with a neural memory at each
+layer. It reads a passage in blocks, discards the passage KV cache and answers
+questions from the updated memory weights. You can ask multiple questions
+about one passage without processing it again.
 
-Fast-Weight Memory explores how a pretrained language model can continue learning
-within a conversation without retaining an ever-growing KV cache. CoNAM processes
-passages in blocks and carries a fixed-size neural memory between them.
+## Try it on CPU
 
-The project extends dense Qwen3 models with three memory architectures:
-
-- **CoNAM** learns to retrieve associations from neural weights after the
-  original passage KV cache has been discarded.
-- **TTCD** learns temporary fast weights from the difference between a
-  longer-context teacher and a shorter-context student.
-- **TaaL** adds a Titans-style neural-memory module to each decoder layer and
-  updates that memory online from the incoming sequence.
-
-All three aim to preserve information after it leaves the KV cache.
-
-## How CoNAM works
-
-```text
-passage block → update each layer's memory → discard the block's KV cache
-                         ↓
-question → query the updated memory → decode the answer
-```
-
-CoNAM retains the updated weights across blocks. The older TTCD and TaaL
-experiments also used sliding-window attention.
-
-| Architecture | Memory state | Write mechanism | Read mechanism |
-| --- | --- | --- | --- |
-| **CoNAM** | One multi-head memory per layer | Blockwise dot-product updates with learned strengths and momentum | Query-dependent changes in memory feed attention and a vocabulary decoder |
-| **TTCD** | Fast MLP weights at selected decoder layers | Teacher-student hidden-state corrections are accumulated and committed in chunks | The fast-weight output is added to the student representation |
-| **TaaL** | A neural-memory MLP at each decoder layer | Reconstruction surprise drives learned updates with momentum and forgetting | The current hidden state queries memory and receives a residual correction |
-
-## Installation
-
-The project uses [uv](https://docs.astral.sh/uv/) for dependency management.
+Install [uv](https://docs.astral.sh/uv/) and run these commands from the
+repository root. The example trains a tiny random backbone's memory and
+adapters for four steps on synthetic data. It exercises the full path through
+saving, reloading and querying a model. No pretrained weights or datasets are
+needed for this example.
 
 ```bash
-git clone https://github.com/ryankamiri/fast-weight-memory.git
-cd fast-weight-memory
 uv sync --frozen
+source .venv/bin/activate
+python -m training.conam.train example --output checkpoints/example
 ```
 
-## Training
+Run the following in Python. Each list contains token IDs. The tiny example
+checks the implementation, so its predictions have no benchmark meaning.
 
-### CoNAM
+```python
+from pathlib import Path
+from inference.conam import answer, load_model, prefill
 
-[Reproduce the training curricula](training/conam/README.md) for RULER-F-17408
-and BABILong-ObjectSlow-2736. Each recipe fixes the data, batch order, stage
-boundaries and optimizer transitions. Start with a four-update CPU example
-that uses a tiny random model and synthetic inputs.
+model = load_model(Path("checkpoints/example"))
+memory = prefill(model, [1, 2, 3, 15, 5, 6, 7, 8, 9, 10])
+print(answer(model, memory, [1, 2, 3]))
+print(answer(model, memory, [4, 5, 6]))
+```
+
+Use a fresh output directory for each run. For a completed specialist run,
+pass its directory and the pinned Qwen3-0.6B directory to `load_model`,
+for example `load_model(Path("checkpoints/ruler"), Path("datasets/inputs/146_qwen3"), device="cuda")`.
+Use the same tokenizer and question format as the corresponding training
+recipe. `answer` decodes greedily and includes EOS if the learned stop head
+fires. The default limit is nine tokens. Pass `max_tokens=32` for BABILong.
+
+## How it works
+
+1. **Write.** Each layer computes keys, values and write strengths. The
+   [memory heads](architectures/conam/memory.py) update their two-layer MLPs
+   once per block using a weighted dot-product objective and learned momentum.
+   Local addresses incorporate the preceding tokens across block boundaries.
+2. **Read.** The [model](architectures/conam/model.py) evaluates a question
+   against both the updated and initial MLPs. It normalizes and gates the
+   difference, then feeds the combined head outputs into attention and a
+   vocabulary decoder.
+3. **Answer.** The direct decoder chooses the first answer token. Later
+   steps combine its scores with the Transformer's logits. A separate head
+   decides when to stop. The [inference functions](inference/conam.py) leave
+   the stored passage weights unchanged.
+
+The two specialists use 28 layers and four memory heads per layer, with
+512-token write blocks. The updated weights retained after writing occupy
+224 MiB per passage in FP32, independent of passage length. This excludes
+model parameters, write-time momentum, temporary activations and question
+processing. See the [tensor shapes](architectures/conam/shapes.py).
+
+## Train and reproduce
+
+RULER word retrieval and BABILong use the same architecture with separate
+curricula and checkpoints. Preview either schedule without downloading data.
 
 ```bash
-uv run --frozen python -m training.conam.train example --output checkpoints/example
+python -m training.conam.train ruler --plan
+python -m training.conam.train babilong --plan
 ```
 
-Preview either schedule with `python -m training.conam.train ruler --plan` or
-replace `ruler` with `babilong`. After preparing the [source files](data/conam/README.md)
-and [pretrained weights](training/conam/README.md), one command builds missing
-datasets, verifies every scheduled batch and trains the chosen specialist.
+| Goal | Start here | What you need |
+| --- | --- | --- |
+| Rebuild training and evaluation data | [Data sources and hashes](data/conam/README.md) | Pinned external source files |
+| Train, resume or verify a curriculum | [Training guide](training/conam/README.md) | Verified inputs. Full training also needs the pinned backbone |
+| Recompute paper tables and quantitative figures | [Evaluation guide](evaluation/conam/README.md) | Archived predictions, inputs and traces |
+| Run the tests | [Test guide](tests/README.md) | CPU for the CoNAM unit tests |
+
+Once the [inputs](data/conam/README.md#external-inputs) and backbone are
+in place, one command rebuilds missing datasets, checks the ordered batches
+and trains a specialist. Replace `ruler` with `babilong` for the story model.
 
 ```bash
 python -m training.conam.train ruler --sources datasets/inputs --stories datasets/stories --output checkpoints/ruler
 ```
 
-### TTCD and earlier TaaL experiments
+The runtime loads **completed runs from this trainer**. The original research
+checkpoints use a different format. Their hashes and training contracts can
+be verified separately. Replaying published scores uses the original saved
+predictions. Weights and study archives are external to this checkout.
 
-The original trainer loads typed configs for TTCD and TaaL. This example uses
-[ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) for TTCD.
-Configure Hugging Face and Weights & Biases as needed for this trainer.
+## Earlier research
 
-```bash
-uv run --frozen torchrun --standalone --nproc-per-node=1 \
-  -m training.train --config training/configs/ttcd/example.yaml
-```
-
-Historical recipes and site-specific Slurm jobs are kept locally.
-
-## Evaluation
-
-### CoNAM paper
-
-[Replay the paper results](evaluation/conam/README.md) from the local archive
-of predictions, write traces and training receipts. This runs on CPU without
-starting inference or contacting any cloud service.
-
-```bash
-python -m evaluation.conam.reproduce
-```
-
-### Historical LongMemEval and bridge-memory experiments
-
-The historical evaluation suite supports:
-
-- LongMemEval generation and grading;
-- full-attention and sliding-window Qwen baselines;
-- memory-on, half-strength, and memory-ablated comparisons;
-- OpenAI or [Jev](https://docs.typesafe.ai/introduction) judging; and
-- resumable prediction and offline judging passes.
-
-Set the relevant judge key in `.env` using `.env.example` as a template:
-
-```bash
-OPENAI_API_KEY=...
-TYPESAFE_API_KEY=...
-```
-
-Example Explorer submissions:
-
-```bash
-mkdir -p logs
-sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_full.sbatch checkpoints/FULL_RUN/best
-sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_swa.sbatch checkpoints/SWA_RUN/best
-sbatch evaluation/legacy/sbatch/ttcd/fs_qwen_eval_fw_swa.sbatch checkpoints/TTCD_RUN/best
-```
-
-Predictions and judgments are written under `output/longmemeval/`. Saved
-predictions can be graded again without rerunning generation.
-
-## Research status
-
-This repository is an active research prototype, not a production memory system.
-TTCD established useful memory-dependent computation in some settings, but did
-not reliably recover completely evicted evidence. TaaL is under evaluation for
-online memory updates in bounded-context models.
-
-The central evaluation standard is stricter than aggregate language-model loss:
-a memory architecture should improve later predictions over the same checkpoint
-with memory reads disabled, especially after the relevant K/V state has left the
-working-memory window.
-
-## Repository layout
-
-```text
-architectures/
-  shared/       Shared bounded-cache and convolution components
-  ttcd/         Teacher-student fast-weight architecture
-  titans/       Online neural-memory implementation
-  taal/         Titans-as-a-Layer Qwen integration
-data/conam/     Frozen dataset reconstruction and source hashes
-training/       CoNAM curricula, trainer and portable Slurm launcher
-evaluation/
-  conam/        Offline paper metrics, verification and plots
-  shared/       Benchmark runners and official scorers
-  taal/         Training and trace dependencies
-  legacy/       Historical experiments, configs and Slurm launchers
-tests/          Architecture, state, training, and evaluation tests
-```
+The [TTCD](architectures/ttcd/), [Titans](architectures/titans/) and
+[TaaL](architectures/taal/) implementations, including the earlier
+[MoNe port](architectures/taal/qwen/mone.py), remain available for reference.
+CoNAM runs independently of them. Directories named `legacy/` at any depth
+and the root `scripts/` directory are local archives. To inspect older tracked
+files, use the Git revision associated with the experiment.

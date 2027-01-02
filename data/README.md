@@ -1,13 +1,10 @@
-# Dataset code
+# Data
 
-| Task | Entry point |
-| --- | --- |
-| Run a trained CoNAM model | [Frozen model guide](../scripts/README.md). The model takes a tokenized passage and question. No dataset generator is imported. |
-| Rebuild the training streams or paper evaluation panels | [CoNAM reproduction guide](conam/README.md) |
-| Read existing retrieval splits or pretraining data | [retrieval.py](retrieval.py), [dataloader.py](dataloader.py), [prolong.py](prolong.py) |
-| Revisit earlier TaaL experiments | [Legacy generators, recipes and workshop manifest](legacy/) |
+[Rebuild CoNAM datasets](conam/README.md) to reproduce the training streams
+and evaluation panels. For inference on tokenized passages and questions,
+start with the [CPU example](../README.md#try-it-on-cpu).
 
-For historical commands, replace the generator module prefix `data.` with
-`data.legacy.`, for example `python -m data.legacy.taal_workshop`.
-Existing generated datasets keep their original locations. Source fingerprints
-include paths, so use the recorded code revision for historical runs that check them.
+The earlier training stack uses [retrieval.py](retrieval.py),
+[dataloader.py](dataloader.py) and [prolong.py](prolong.py). Historical
+generators under `data/legacy/` are local. Use the original revision for
+experiments whose source fingerprints include file paths.
