@@ -48,3 +48,6 @@ __pycache__/
 !/training/configs/ttcd/example.yaml
 /training/sbatch/*
 !/training/sbatch/train.sbatch
+
+# Historical experiments stay local at every directory depth.
+legacy/

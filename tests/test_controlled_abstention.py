@@ -5,10 +5,10 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-from data.legacy.controlled_abstention import build_examples
 from evaluation.shared.benchmarks import ControlledBenchmark
 from evaluation.shared.runner import rescore
 from evaluation.storage import append_result
+from tests.archives import require_archive
 
 
 class Tokenizer:
@@ -18,6 +18,9 @@ class Tokenizer:
 
 class ControlledAbstentionTests(unittest.TestCase):
     def test_deterministic_balanced_and_counterbalanced(self):
+        require_archive("data")
+        from data.legacy.controlled_abstention import build_examples
+
         rows = build_examples(pairs=3, fact_count=4, filler_repetitions=2)
         self.assertEqual(
             rows, build_examples(pairs=3, fact_count=4, filler_repetitions=2)
@@ -41,6 +44,9 @@ class ControlledAbstentionTests(unittest.TestCase):
             self.assertEqual(values[0], values[1])
 
     def test_correct_and_false_abstention_are_separate(self):
+        require_archive("data")
+        from data.legacy.controlled_abstention import build_examples
+
         adapter = ControlledBenchmark()
         for row in build_examples(pairs=1, filler_repetitions=0):
             example = adapter.prepare(row, Tokenizer())
@@ -55,6 +61,9 @@ class ControlledAbstentionTests(unittest.TestCase):
                 self.assertNotIn("false_abstention_rate", abstention)
 
     def test_always_abstaining_fails_joint_correctness(self):
+        require_archive("data")
+        from data.legacy.controlled_abstention import build_examples
+
         adapter = ControlledBenchmark()
         examples = []
         with tempfile.TemporaryDirectory() as directory:
@@ -74,6 +83,9 @@ class ControlledAbstentionTests(unittest.TestCase):
         self.assertEqual(summary["strata"]["answerable=False"]["examples"], 4)
 
     def test_invalid_abstention_annotations_rejected(self):
+        require_archive("data")
+        from data.legacy.controlled_abstention import build_examples
+
         adapter = ControlledBenchmark()
         row = build_examples(pairs=1, filler_repetitions=0)[0]
         row["metadata"]["answerable"] = False

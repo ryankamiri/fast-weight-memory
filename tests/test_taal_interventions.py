@@ -25,6 +25,7 @@ from evaluation.taal.trace_contract import TraceEpisode, TraceToken
 from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder
 from tests import test_taal_trace_export as trace_fixture
 from evaluation.taal import state_audit
+from tests.archives import require_archive
 
 
 class TaalInterventionTests(unittest.TestCase):
@@ -172,6 +173,8 @@ class TaalInterventionTests(unittest.TestCase):
                 pass
 
     def test_configs_enable_all_traces_and_have_distinct_experiment_policies(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         configs = root / "evaluation/legacy/configs/taal"
         for name, suite, persistent, updates in (

@@ -3,9 +3,9 @@ import json
 from jaxtyping import Float
 import torch
 
-from evaluation.legacy.bridge_data import BridgeGeometry, build_bridge_example
 from evaluation.scoring import grouped_score_summary, score_logits
 from evaluation.storage import read_results
+from tests.archives import require_archive
 
 
 class CharacterTokenizer:
@@ -18,6 +18,9 @@ class CharacterTokenizer:
 
 
 def make_example(condition, query_variant="exact"):
+    require_archive("evaluation")
+    from evaluation.legacy.bridge_data import BridgeGeometry, build_bridge_example
+
     return build_bridge_example(
         CharacterTokenizer(),
         [7] * 5000,
@@ -48,6 +51,9 @@ def test_bridge_and_no_bridge_are_position_matched():
 
 
 def test_positions_enforce_teacher_only_bridge_and_final_eviction():
+    require_archive("evaluation")
+    from evaluation.legacy.bridge_data import BridgeGeometry
+
     geometry = BridgeGeometry(teacher_window_size=512, student_window_size=256, chunk_size=128)
     bridge = make_example("bridge", "paraphrased")
     visible = make_example("visible")
@@ -60,6 +66,9 @@ def test_positions_enforce_teacher_only_bridge_and_final_eviction():
 
 
 def test_geometry_is_configurable_and_validated():
+    require_archive("evaluation")
+    from evaluation.legacy.bridge_data import BridgeGeometry
+
     geometry = BridgeGeometry(teacher_window_size=2048, student_window_size=1024, chunk_size=512)
     geometry.validate()
     assert geometry.config_name == "t2048-s1024-c512"

@@ -15,6 +15,10 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
+from tests.archives import require_archive
+
+require_archive("data", "evaluation")
+
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
 from tests.training_fixtures import fixture

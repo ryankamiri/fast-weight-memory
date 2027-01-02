@@ -8,6 +8,10 @@ import torch
 import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
+from tests.archives import require_archive
+
+require_archive("data", "evaluation")
+
 from data.legacy.taal_conflict_control import MODEL_ID
 from data.legacy.taal_min_capacity import build_capacity_examples
 from tests.training_fixtures import fixture

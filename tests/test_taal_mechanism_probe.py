@@ -4,6 +4,10 @@ import torch
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal.mechanism_probe import inspect_episode
 
 

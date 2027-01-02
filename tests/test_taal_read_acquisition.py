@@ -21,6 +21,7 @@ from evaluation.taal.query_write_replay import QueryWriteReplay
 from evaluation.taal.read_acquisition import FinalReadReplay, assert_same_state, evolve_shadow_writer
 from evaluation.taal.state_audit import clone_memory_states, fork_session_state
 from tests import test_taal_query_layer_reads as fixtures
+from tests.archives import require_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +34,6 @@ class ReadAcquisitionTests(unittest.TestCase):
 
     def test_conditions_and_real_config_counts(self):
         for suite, count in (("read_snapshots", 98), ("writer_cross", 14)):
-            config = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
-            self.assertTrue(config["save_traces"])
             conditions = audit_conditions(suite, num_layers=28, target_layer=27, query_token_count=20)
             self.assertEqual(conditions[:6], AUDIT_CONDITIONS)
             self.assertEqual(len({c.name for c in conditions}), count)
@@ -45,6 +44,12 @@ class ReadAcquisitionTests(unittest.TestCase):
         for bad in (None, True, 0):
             with self.assertRaises(ValueError):
                 audit_conditions("read_snapshots", num_layers=28, target_layer=27, query_token_count=bad)
+
+    def test_archived_config_counts(self):
+        require_archive("evaluation")
+        for suite in ("read_snapshots", "writer_cross"):
+            config = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{suite}.yaml").read_text())
+            self.assertTrue(config["save_traces"])
 
     @staticmethod
     def capture(dtype=torch.float32):
@@ -140,6 +145,8 @@ class ReadAcquisitionTests(unittest.TestCase):
         self.assertIsNone(memory.trace_observer)
 
     def test_real_runner_all_examples_layers_traces_and_resume(self):
+        require_archive("evaluation")
+
         tokenizer = SimpleNamespace(
             decode=lambda ids, **kwargs: str(ids[0]),
             encode=lambda text, **kwargs: [1] if text.startswith("User:") else [3, 4],

@@ -14,6 +14,10 @@ import yaml
 
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from evaluation.taal import state_audit
+from tests.archives import require_archive
+
+require_archive("evaluation")
+
 from evaluation.legacy.taal import stability_observed_audit
 from tests.test_taal_longmemeval import Tokenizer
 from tests import test_taal_state_audit

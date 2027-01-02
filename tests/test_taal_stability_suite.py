@@ -13,26 +13,18 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from architectures.titans.configuration import NeuralMemoryConfig
 from architectures.titans.neural_memory import NeuralMemory
-from evaluation.legacy.taal.decoder_diagnostic import FixedReplaySource
-from evaluation.legacy.taal.normalization_ablation import run_fixed, run_generation
-from evaluation.legacy.taal.stability_cache import compare_cache
-from evaluation.legacy.taal.stability_dynamics import length_examples
-from evaluation.legacy.taal.stability_precision import write_comparison
-from evaluation.legacy.taal.stability_interventions import scaled_gradient, intervene
-from evaluation.legacy.taal.stability_suite import TRAINING_ARMS
 from evaluation.taal.trace_export import (
     TaalTraceRecorder,
     TaalTraceExporter,
     make_trace_tokens,
 )
 from evaluation.taal.trace_contract import TraceEpisode
-from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
-from data.legacy.taal_min_capacity import build_capacity_examples
 from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from tests.test_taal_longmemeval import Tokenizer
 from training.engine import build_scheduler
 from training.optimization import build_optimizer, clip_training_gradients
+from tests.archives import require_archive
 
 
 def independent_prediction(keys, weights, depth, normalized, residual, scaled):
@@ -56,6 +48,12 @@ class StabilityTests(unittest.TestCase):
         torch.set_num_threads(1)
 
     def test_long_diagnostic_exports_new_state_shapes_and_transition_controls(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.decoder_diagnostic import FixedReplaySource
+        from evaluation.legacy.taal.normalization_ablation import run_fixed, run_generation
+        from evaluation.legacy.taal.stability_interventions import intervene
+        from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
+
         source = FixedReplaySource(
             {
                 "metadata": {"tokenizer": "fixture", "tokenizer_revision": "fixture"},
@@ -283,6 +281,9 @@ class StabilityTests(unittest.TestCase):
         self.assertLess(model.layer.taal.residual_gate.grad.item(), 1e-8)
 
     def test_recipes_match_except_declared_interventions(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.stability_suite import TRAINING_ARMS
+
         reference = fixture("stability_baseline").to_dict()
         for arm, changes in TRAINING_ARMS.items():
             actual = fixture("stability_" + arm).to_dict()
@@ -294,6 +295,9 @@ class StabilityTests(unittest.TestCase):
             self.assertTrue(actual["training"]["save_traces"])
 
     def test_independent_cache_reference_across_eviction_and_blocks(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.stability_cache import compare_cache
+
         from_config = TaalQwen3Config(
             hidden_size=16,
             intermediate_size=32,
@@ -319,6 +323,9 @@ class StabilityTests(unittest.TestCase):
             self.assertEqual(row["tail_argmax_agreement"], 1.0)
 
     def test_precision_probe_matches_independent_autograd(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.stability_precision import write_comparison
+
         config = NeuralMemoryConfig(
             8, mlp_output_layernorm=True, norm_learned_scale=True, norm_residual=True
         )
@@ -337,6 +344,10 @@ class StabilityTests(unittest.TestCase):
             self.assertLess(row["relative_l2_error"], 1e-4)
 
     def test_length_construction_retains_fact_query_and_pair(self):
+        require_archive("data", "evaluation")
+        from evaluation.legacy.taal.stability_dynamics import length_examples
+        from data.legacy.taal_min_capacity import build_capacity_examples
+
         rows = build_capacity_examples(qwen_tokenizer(), pairs=8, gap=192)[:4]
         for pool, length in (([], 206), ([9], 205)):
             with self.assertRaisesRegex(ValueError, "nonempty filler"):
@@ -359,6 +370,9 @@ class StabilityTests(unittest.TestCase):
             self.assertEqual(differences, [a["fact_position"]])
 
     def test_inference_interventions_restore_and_preserve_token_gradients(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.stability_interventions import scaled_gradient
+
         memory = NeuralMemory(NeuralMemoryConfig(8)).eval()
         state = memory.initial_state(1)
         keys, values = torch.randn(1, 2, 8), torch.randn(1, 2, 8)
@@ -382,6 +396,9 @@ class StabilityTests(unittest.TestCase):
                     )
 
     def test_new_normalization_modes_train_reload_and_export_token_traces(self):
+        require_archive("evaluation")
+        from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
+
         for arm in ("read_ln", "scale_ln", "residual_ln", "scale_residual_ln"):
             recipe = fixture("stability_" + arm)
             config = TaalQwen3Config(

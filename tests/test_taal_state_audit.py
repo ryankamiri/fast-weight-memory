@@ -17,6 +17,7 @@ from evaluation.taal.state_audit import (
     summarize,
     swap_sources,
 )
+from tests.archives import require_archive
 
 
 class TaalStateAuditTests(unittest.TestCase):
@@ -43,6 +44,8 @@ class TaalStateAuditTests(unittest.TestCase):
         return config
 
     def test_slurm_launcher_runs_the_state_audit(self):
+        require_archive("evaluation")
+
         root = Path(__file__).resolve().parents[1]
         launcher = (
             root
@@ -59,6 +62,8 @@ class TaalStateAuditTests(unittest.TestCase):
         self.assertIn("output/taal/pilot-1b-${SLURM_JOB_ID}", launcher)
 
     def test_trace_audit_preserves_selection_and_all_controls(self):
+        require_archive("evaluation")
+
         folder = Path(__file__).resolve().parents[1] / "evaluation/legacy/configs/taal"
         original = yaml.safe_load((folder / "delayed_recall_state_audit.yaml").read_text())
         scores = yaml.safe_load((folder / "delayed_recall_state_audit_scores.yaml").read_text())

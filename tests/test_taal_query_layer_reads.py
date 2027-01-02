@@ -24,6 +24,7 @@ from evaluation.taal.query_write_replay import QueryWriteReplay
 from evaluation.taal.state_audit import fork_session_state
 from evaluation.taal.trace_export import TaalTraceRecorder
 from tests import test_taal_state_audit
+from tests.archives import require_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,8 @@ class TaalQueryLayerReadTests(unittest.TestCase):
                 audit_conditions("query_layer_reads", num_layers=count, read_layers_off=[0])
 
     def test_configs_change_only_the_named_query_read_mask(self):
+        require_archive("evaluation")
+
         base = yaml.safe_load((ROOT / "evaluation/legacy/configs/taal/capacity_d_distance_diversity_audit.yaml").read_text())
         for name, disabled in (("l27", [27]), ("early", list(range(12)))):
             actual = yaml.safe_load((ROOT / f"evaluation/legacy/configs/taal/d_{name}_query_reads_off.yaml").read_text())
@@ -164,6 +167,8 @@ class TaalQueryLayerReadTests(unittest.TestCase):
         self.assertEqual([layer.taal.neural_memory._process_chunk for layer in model.model.layers], original_methods)
 
     def test_bundle_guard_requires_d_and_propagates_either_audit_failure(self):
+        require_archive("evaluation")
+
         launcher = (ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_d_query_layers_short.sbatch").read_text()
         for text in ("--partition=gpu-short", "--gres=gpu:h200:1", "--time=02:00:00",
                      "HF_HOME", "TRANSFORMERS_CACHE", "HF_DATASETS_CACHE", "http_proxy", "https_proxy",
@@ -197,6 +202,8 @@ class TaalQueryLayerReadTests(unittest.TestCase):
             self.assertEqual(result.returncode == 0, fail == "none", result.stderr)
 
     def test_runner_all_16_examples_28_layers_conditions_traces_and_resume(self):
+        require_archive("evaluation")
+
         tokenizer = SimpleNamespace(decode=lambda ids, **kwargs: str(ids[0]))
         cpu_torch = SimpleNamespace(
             cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda _: "CPU fixture"),

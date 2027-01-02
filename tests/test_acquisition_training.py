@@ -19,7 +19,6 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from architectures.taal.qwen.configuration import TaalQwen3Config
 from evaluation.shared.contracts import Prediction
 
-from data.legacy.balanced_retrieval import RetrievalConfig, export_bundle
 from data.dataloader import CausalLMCollator, create_dataloader
 from data.retrieval import RetrievalDataset, load_retrieval_splits
 from evaluation.storage import file_sha256
@@ -28,14 +27,17 @@ from training.config import load_config
 from training.engine import Progress, build_scheduler, train
 from training.resume import TrainingState
 from training.train import configure_trainable_parameters, load_model
-from training.legacy.retrieval_validation import RetrievalValidation, select_probe_families
-from tests.test_balanced_retrieval import tiny_tokenizer
+from tests.archives import require_archive
 
 
 RECIPE = Path("tests/fixtures/training/acquisition.yaml")
 
 
 def fixture_config(root):
+    require_archive("data")
+    from data.legacy.balanced_retrieval import RetrievalConfig, export_bundle
+    from tests.test_balanced_retrieval import tiny_tokenizer
+
     tokenizer = tiny_tokenizer()
     destination = root / "data"
     export_bundle(tokenizer, RetrievalConfig(
@@ -86,6 +88,9 @@ def tiny_training(config):
 
 class AcquisitionTests(unittest.TestCase):
     def test_recipe_is_fresh_and_split_files_do_not_read_test(self):
+        require_archive("training")
+        from training.legacy.retrieval_validation import RetrievalValidation, select_probe_families
+
         with TemporaryDirectory() as directory:
             config, tokenizer = fixture_config(Path(directory))
             Path(directory, "data/test.jsonl").unlink()
@@ -187,6 +192,9 @@ class AcquisitionTests(unittest.TestCase):
                 resumed_state.restore(source, config, resumed, resumed_progress, restored_checkpoints)
 
     def test_real_taal_probe_generation_traces_and_restored_mode(self):
+        require_archive("training")
+        from training.legacy.retrieval_validation import RetrievalValidation
+
         with TemporaryDirectory() as directory:
             config, tokenizer = fixture_config(Path(directory))
             config.validation.probe_max_new_tokens = 1
@@ -256,6 +264,9 @@ class AcquisitionTests(unittest.TestCase):
             self.assertEqual(restored.model.layers[0].taal.residual_gate.item(), 0.25)
 
     def test_first_fact_shortcut_does_not_pass_prefix_metric(self):
+        require_archive("training")
+        from training.legacy.retrieval_validation import RetrievalValidation
+
         with TemporaryDirectory() as directory:
             config, tokenizer = fixture_config(Path(directory))
             config.training.save_traces = False
