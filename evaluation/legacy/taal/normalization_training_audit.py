@@ -109,9 +109,9 @@ def run_long_probe(checkpoint, arm, source_run, directory):
     return reports
 
 
-def audit_training_run(run_dir, arm, source_run, output_dir):
-    recipe_path = Path(f"training/configs/taal/qwen3_0_6b_norm_{arm}.yaml")
-    recipe = load_config(recipe_path)
+def audit_training_run(run_dir, arm, source_run, output_dir, recipe=None):
+    if recipe is None:
+        recipe = load_config(Path(f"training/configs/taal/qwen3_0_6b_norm_{arm}.yaml"))
     output_dir.mkdir(parents=True, exist_ok=False)
     summary = {"arm": arm, "training_directory": str(run_dir), "save_traces": True, "snapshots": {}}
     write_report(output_dir / "summary.json", summary)

@@ -1,0 +1,142 @@
+{
+  "RULER-F-17408": {
+    "contract": "65244c596027378bf85f6a8ca2c90dae6edbd56733f519f6fb361ae5e7ddc49c",
+    "recipe": "4afefa605dc4445e1f89fdfb6eaa18aca1ae3c489a5030eac56e230319a07ae3",
+    "stages": {
+      "C-wide-V-s17201": {
+        "questions": 768,
+        "sha256": "01720edaa0233ff45417c82d0d1a3511e8575e37456764209650230e0ced5b3f"
+      },
+      "wide-V-s17201": {
+        "questions": 672,
+        "sha256": "7621b5c6dd8b77cad7fbea961e3b3d861c6e417e10d8729c85adc39efdc8ac53"
+      },
+      "wide-V-360-to-576-s17201": {
+        "questions": 864,
+        "sha256": "2b42d811d88d2d7763c2669ab5a1ec9752bedad9d7cbf4452a7e1f85638409c2"
+      },
+      "decoder-2048-from576": {
+        "questions": 16384,
+        "sha256": "3c102a1b641ac89b1a56b5072c1eb7349e0286f3061d5bcac3c079186f3ae5c9"
+      },
+      "paired-decoder-5way": {
+        "questions": 16384,
+        "sha256": "6af0932fd23d61a3205a0c8a107dd94a62b7a0952b19c446b5878001db7f754d"
+      },
+      "identity-address": {
+        "questions": 1024,
+        "sha256": "5d6fbdf612df8dc6996d6fdbc45f1607d5d292bd0cd89e699531839b2d1cff43"
+      },
+      "curriculum-mixed": {
+        "questions": 1024,
+        "sha256": "fa454f822ba67ab64f40186f49468b5660379c426d9e1d4416881c0739c5faae"
+      },
+      "broader-fixed": {
+        "questions": 3072,
+        "sha256": "ef36686b87c3c914262e743f74185c778573ff1709f25a26b5263c5a20e64573"
+      },
+      "order-reversal": {
+        "questions": 1536,
+        "sha256": "92baee5a84d5bd27432894dbcd63aacc92cc565756f00ed2e76ba6535fc53746"
+      },
+      "wide-joint-binary": {
+        "questions": 5184,
+        "sha256": "180a946cf122a7d644d930e04309974928674fffe622a9693d0e68383641be34"
+      },
+      "f-qwen-qv-a": {
+        "questions": 1296,
+        "sha256": "ff29c4c68e5445e365a29b5af26460804080932dc8ddcb1744bc75a614304ac5"
+      },
+      "b-single-f": {
+        "questions": 1296,
+        "sha256": "b142e92ebd05254bd855d225e736e7f37f8c5084824a633ff2d050be2a683893"
+      },
+      "e-mastery": {
+        "questions": 2376,
+        "sha256": "10102f29ce557c1f02f4497fe687c7fc620ae5a982ee00365f72bc0c151f9dc1"
+      },
+      "e-replay-2-to-4": {
+        "questions": 4666,
+        "sha256": "6e402b21464c7095575ff9b55d3ca5bcc6bad77f6084a70ea8e94c65085bc0d8"
+      },
+      "words-endpoint": {
+        "questions": 2333,
+        "sha256": "c63c67b903f11766aa99120a6777b6425e21c34c403b4cf8066c126f89b1dd7c"
+      },
+      "binding-paired": {
+        "questions": 2333,
+        "sha256": "35e1e5bd60eca12a79c975db4b2058fb8cb73b4a20e2d29305e7e5cfb2855926"
+      },
+      "b-broad": {
+        "questions": 3111,
+        "sha256": "86083a42d4c1097f924748c5a6550daf0d1d07a9af45c9f835a55cf96c4c7c15"
+      },
+      "new-noun-coverage": {
+        "questions": 3111,
+        "sha256": "8cfba087e5af31f404b4b5656512f8af7f1c6aa1e7c4df95dfeb57716ecd437a"
+      },
+      "shared-adjectives": {
+        "questions": 2808,
+        "sha256": "fbfe185e7d8947d9c530c923128dc89ff570544723d8617d572b5b4b88693b58"
+      },
+      "f-mixed": {
+        "questions": 2106,
+        "sha256": "8cfa5f7135f14348ceb1055e640e8f0e858b7f9a7c03b9894a9dc3c1baf85ecf"
+      },
+      "task-extended-80gb": {
+        "questions": 2808,
+        "sha256": "7c7f272c9a5f36826cb4b6ba2b7de589dd501c801c88e3c72d86063b904251f1"
+      }
+    }
+  },
+  "BABILong-ObjectSlow-2736": {
+    "contract": "a6e87aadec9b556614639b6af2610ddb379909a24bdf0130d6baf57048b4fff8",
+    "recipe": "c0cce9fae14f3d98ac321f7eaf71ab26b1571fde05bed06f9d7c377197a02444",
+    "stages": {
+      "FreshContrast": {
+        "questions": 576,
+        "sha256": "9d904871bfeb389050f2257c981e0bf7801ab2c9b405f16ec66166798b5e8179"
+      },
+      "SelectionFact": {
+        "questions": 1152,
+        "sha256": "4fff5f27aaae40598e6f976d1449ddb2f16e3346abb6ab068aa6719e559e06c1"
+      },
+      "RandomOrder": {
+        "questions": 1152,
+        "sha256": "a1040ef9a2a1067e4498f530fcdb70e8d0a72e5087fce89ef12a12c21bf6a510"
+      },
+      "Triples": {
+        "questions": 864,
+        "sha256": "727a54c1a46471547d12fa77f16da82380b789cd4a070a0472205feb4282bed5"
+      },
+      "AllPeople": {
+        "questions": 3474,
+        "sha256": "87a87ddfea925fcf0f65c58b1fbe9ca537ff1d02efdd799a3b559e918ee1f031"
+      },
+      "MoreStories": {
+        "questions": 3543,
+        "sha256": "618331183e727de0f955b5085ff2b62be31d0d5bf57ce2fe50803bbd456b2c0c"
+      },
+      "Restore64": {
+        "questions": 1764,
+        "sha256": "85e03f3248f9f4b58fed8c6d6389af09ef104ca8e582be3fbb4e4a24b36eabd2"
+      },
+      "RawAll": {
+        "questions": 2235,
+        "sha256": "64fbdf3e466db4cb62d2a517d8c4918fbfcafe1c3a1a42aa48d62f0e18cdf163"
+      },
+      "LongAll": {
+        "questions": 1784,
+        "sha256": "b90352918e5330ca88508a721a88450e04d328adf7e35fad50b57a34ba01b036"
+      },
+      "Extended": {
+        "questions": 2344,
+        "sha256": "0c2df5f1cb696d47240c03298780ba3fc510e83ec09c00c7007337be7d8219c9"
+      },
+      "ObjectSlow": {
+        "questions": 958,
+        "sha256": "8282a47a5c2748dcbd778c525744718daafdaaa9549817b9b4c58e5594608af3"
+      }
+    }
+  }
+}

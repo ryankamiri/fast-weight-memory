@@ -598,7 +598,10 @@ class TrainingConfig:
 
 def load_config(path: str | Path) -> TrainingConfig:
     with Path(path).open() as source:
-        sections = yaml.safe_load(source)
+        return parse_config(yaml.safe_load(source))
+
+
+def parse_config(sections: dict) -> TrainingConfig:
     if not isinstance(sections, dict):
         raise ValueError("Training YAML must contain a mapping")
     model_options = dict(sections.get("model", {}))

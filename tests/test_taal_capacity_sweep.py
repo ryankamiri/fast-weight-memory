@@ -16,12 +16,12 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION, build_examples
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import audit_conditions
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_state_audit
-from training.config import load_config
 from training.engine import build_scheduler, train
 from training.train import configure_trainable_parameters
 
@@ -79,10 +79,10 @@ class TaalCapacitySweepTests(unittest.TestCase):
             build_capacity_examples(self.tokenizer, pairs=0)
 
     def test_recipes_preserve_successful_model_and_optimization(self):
-        reference = load_config(str(self.root / "training/configs/taal/qwen3_0_6b_capacity_paired.yaml"))
+        reference = fixture("capacity_paired")
         for name, pairs, gap in CASES:
             with self.subTest(case=name):
-                config = load_config(str(self.root / f"training/configs/taal/qwen3_0_6b_capacity_{name}.yaml"))
+                config = fixture(f"capacity_{name}")
                 expected = reference.to_dict()
                 actual = config.to_dict()
                 for section in ("model", "optimizer", "scheduler", "loss", "training", "validation", "checkpoints"):
@@ -120,7 +120,7 @@ class TaalCapacitySweepTests(unittest.TestCase):
                 dataset.with_suffix(".metadata.json").write_text(json.dumps({
                     "tokenizer": MODEL_ID, "tokenizer_revision": MODEL_REVISION,
                 }))
-                config = load_config(str(self.root / f"training/configs/taal/qwen3_0_6b_capacity_{name}.yaml"))
+                config = fixture(f"capacity_{name}")
                 config.data.dataset_id = str(dataset)
                 config.training.max_steps = 1
                 config.training.eval_every_steps = 1

@@ -17,6 +17,7 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.legacy.taal import normalization_training_audit
@@ -26,7 +27,6 @@ from evaluation.legacy.taal.normalization_ablation import ARMS
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_longmemeval, test_taal_state_audit
 from training.checkpoints import ModelCheckpoints
-from training.config import load_config
 from training.engine import build_scheduler, train
 from training.train import configure_trainable_parameters, initialize_taal_gates
 
@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def recipe(arm):
-    return load_config(ROOT / f"training/configs/taal/qwen3_0_6b_norm_{arm}.yaml")
+    return fixture(f"norm_{arm}")
 
 
 class NormalizationTrainingTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class NormalizationTrainingTests(unittest.TestCase):
         cls.examples = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
 
     def test_only_normalization_differs_with_matched_d_budget(self):
-        reference = load_config(ROOT / "training/configs/taal/qwen3_0_6b_capacity_d_distance_diversity.yaml")
+        reference = fixture("capacity_d_distance_diversity")
         reference.training.max_steps = 400
         reference.training.eval_every_steps = 100
         reference.training.early_stop_val_loss = None
@@ -121,7 +121,7 @@ class NormalizationTrainingTests(unittest.TestCase):
                   patch.object(normalization_training_audit.subprocess, "run") as launch,
                   patch.object(normalization_training_audit, "run_long_probe", return_value={}) as probe,
                   redirect_stdout(stdout)):
-                summary = normalization_training_audit.audit_training_run(root, "both", root, root / "audit")
+                summary = normalization_training_audit.audit_training_run(root, "both", root, root / "audit", recipe("both"))
 
             self.assertEqual(launch.call_count, 4)
             probe.assert_called_once()
@@ -145,7 +145,7 @@ class NormalizationTrainingTests(unittest.TestCase):
             (root / "final").mkdir()
             with patch.object(normalization_training_audit.subprocess, "run") as launch:
                 with self.assertRaisesRegex(RuntimeError, "incomplete"):
-                    normalization_training_audit.audit_training_run(root, "baseline", root, root / "audit")
+                    normalization_training_audit.audit_training_run(root, "baseline", root, root / "audit", recipe("baseline"))
                 launch.assert_not_called()
             summary = json.loads((root / "audit/summary.json").read_text())
             self.assertEqual(summary["long_probe"]["status"], "skipped_missing_step_400")

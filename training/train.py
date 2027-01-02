@@ -204,7 +204,7 @@ def main():
     if wandb_mode not in ("online", "offline", "disabled"):
         raise ValueError("WANDB_MODE must be online, offline, or disabled")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="training/configs/ttcd/qwen3_0_6b.yaml")
+    parser.add_argument("--config", default="training/configs/ttcd/example.yaml")
     parser.add_argument("--resume", type=Path, help="Trusted local full training checkpoint")
     parser.add_argument("--recovery-every-steps", type=int, default=0)
     parser.add_argument("--recovery-every-seconds", type=float, default=0)

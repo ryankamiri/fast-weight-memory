@@ -1,0 +1,131 @@
+checkpoint: BABILong-ObjectSlow-2736
+seed: 17201
+eos: 151645
+block: 512
+heads: 4
+memory_rank: 128
+backbone_rank: 8
+clip: 1.0
+rates: {decoder: 0.00015, address: 0.0003, halt: 0.005, memory_lora: 3.0e-05, memory_core: 3.0e-05, backbone_lora: 3.0e-05}
+template: RULER-F-17408
+stages:
+- {name: FreshContrast, study: 227, offset: 0, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 1,
+  objective: fact, scale: 1.0, reset: fresh}
+- {name: SelectionFact, study: 227, offset: 96, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 2,
+  objective: fact, scale: 1.0}
+- {name: RandomOrder, study: 227, offset: 192, steps: 96, data: 227_mastery/stories.json, mode: contrast, phase: 3,
+  objective: fact, scale: 1.0}
+- name: Triples
+  study: 228
+  offset: 288
+  steps: 288
+  data: 228_original/stream.json
+  mode: stories
+  strategy: plain
+  objective: fact
+  scale: 0.70710678
+  batch: 3
+  schedule:
+  - [qa1-1k, short]
+- name: AllPeople
+  study: 228
+  offset: 576
+  steps: 384
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.70710678
+  batch: 3
+  schedule:
+  - [qa1-1k, short]
+- name: MoreStories
+  study: 228
+  offset: 960
+  steps: 384
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.70710678
+  batch: 3
+  schedule:
+  - [qa1-1k, short]
+  - [qa1-2k, short]
+- name: Restore64
+  study: 228
+  offset: 1344
+  steps: 192
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.5
+  batch: 3
+  schedule:
+  - [qa1-1k, gap64]
+  - [qa1-2k, gap64]
+- name: RawAll
+  study: 228
+  offset: 1536
+  steps: 240
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.5
+  batch: 3
+  schedule:
+  - [qa1-1k, ctx]
+  - [qa1-1k, ctx]
+  - [qa1-1k, gap300]
+  - [qa1-1k, ctx]
+  - [qa1-1k, short]
+- name: LongAll
+  study: 228
+  offset: 1776
+  steps: 288
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.40824829
+  batch: 2
+  schedule:
+  - [qa1-2k, ctx]
+  - [qa1-1k, ctx]
+  - [qa1-2k, ctx]
+  - [qa1-1k, short]
+  - [qa1-2k, ctx]
+- name: Extended
+  study: 228
+  offset: 2064
+  steps: 384
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.40824829
+  batch: 2
+  schedule:
+  - [qa1-2k, ctx]
+  - [qa1-1k, ctx]
+  - [qa1-2k, ctx]
+  - [qa1-2k, ctx]
+- name: ObjectSlow
+  study: 228
+  offset: 2448
+  steps: 288
+  data: 228_original/multi.json
+  mode: stories
+  strategy: all
+  objective: fact
+  scale: 0.204124145
+  batch: 2
+  schedule:
+  - [qa2-1k, ctx]
+  - [qa2-2k, ctx]
+  - [qa1-1k, ctx]
+  - [qa2-1k, ctx]
+  - [qa2-2k, ctx]
+  - [qa1-2k, ctx]

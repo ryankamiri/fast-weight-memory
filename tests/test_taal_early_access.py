@@ -18,9 +18,9 @@ from evaluation.legacy.taal.state_readout_probe import (
 )
 from evaluation.legacy.taal import state_readout_probe
 from evaluation.taal.trace_export import TaalTraceExporter, TaalTraceRecorder
+from tests.training_fixtures import fixture
 from tests.test_taal_lifecycle import LifecycleTokenizer, examples
 from tests import test_taal_trace_export as trace_fixture
-from training.config import load_config
 from training.engine import forward_batch
 
 
@@ -81,9 +81,8 @@ class EarlyStateAccessTests(unittest.TestCase):
         self.assertTrue(all(condition.fresh_writes_enabled for condition in native[6:]))
 
     def test_training_recipe_keeps_matched_schedule_and_stops_at_control_step(self):
-        root = Path("training/configs/taal")
-        baseline = load_config(root / "qwen3_0_6b_conflict_gate_start.yaml")
-        actual = load_config(root / "qwen3_0_6b_conflict_no_fresh_query.yaml")
+        baseline = fixture("conflict_gate_start")
+        actual = fixture("conflict_no_fresh_query")
         baseline.data.query_fresh_writes_enabled = False
         baseline.wandb.name = actual.wandb.name
         baseline.training.max_steps = 125
@@ -98,7 +97,7 @@ class EarlyStateAccessTests(unittest.TestCase):
         batch = collator(rows)
         self.assertTrue(bool(batch["write_mask"][:, :11].all()))
         self.assertFalse(bool(batch["write_mask"][:, 11:].any()))
-        config = load_config("training/configs/taal/qwen3_0_6b_conflict_no_fresh_query.yaml")
+        config = fixture("conflict_no_fresh_query")
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "episodes.jsonl"
             source.write_text("".join(json.dumps(row) + "\n" for row in rows))

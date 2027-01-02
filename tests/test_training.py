@@ -15,8 +15,6 @@ from training.config import (
     BridgeMemoryDataConfig,
     BridgeMemoryLossConfig,
     BridgeMemoryRecordRange,
-    CausalLMDataConfig,
-    CausalLMLossConfig,
     RecordRange,
     TaalModelConfig,
     TaalValidationConfig,
@@ -91,22 +89,6 @@ def batch(value, size=1, length=4):
 
 
 class TrainingConfigTests(unittest.TestCase):
-    def test_conflict_ablations_change_one_setting_each(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/taal"
-        baseline = load_config(folder / "qwen3_0_6b_conflict_control.yaml")
-        low_forget = load_config(folder / "qwen3_0_6b_conflict_low_forget.yaml")
-        gate_start = load_config(folder / "qwen3_0_6b_conflict_gate_start.yaml")
-
-        expected_forget = load_config(folder / "qwen3_0_6b_conflict_control.yaml")
-        expected_forget.model.memory_initial_forget = 0.0001
-        expected_forget.wandb.name = low_forget.wandb.name
-        self.assertEqual(low_forget, expected_forget)
-
-        expected_gate = load_config(folder / "qwen3_0_6b_conflict_control.yaml")
-        expected_gate.training.initial_taal_gate = 0.05
-        expected_gate.wandb.name = gate_start.wandb.name
-        self.assertEqual(gate_start, expected_gate)
-        self.assertEqual(baseline.model.memory_chunk_size, 1)
 
     def test_gate_ablation_sets_effective_gate_before_training(self):
         config = TaalQwen3Config(
@@ -126,124 +108,14 @@ class TrainingConfigTests(unittest.TestCase):
                 torch.tanh(layer.taal.residual_gate).item(), 0.05, places=6
             )
 
-    def test_taal_short_chunk_experiments_change_only_cadence_and_run_name(self):
-        root = Path(__file__).resolve().parents[1]
-        folder = root / "training/configs/taal"
-        original = load_config(folder / "qwen3_0_6b_delayed_recall_overfit_chunk1.yaml")
-        self.assertEqual(original.model.memory_chunk_size, 1)
-        for C in (4, 8):
-            with self.subTest(C=C):
-                filename = f"qwen3_0_6b_delayed_recall_overfit_chunk{C}.yaml"
-                experiment = load_config(folder / filename)
-                expected = load_config(folder / "qwen3_0_6b_delayed_recall_overfit_chunk1.yaml")
-                expected.model.memory_chunk_size = C
-                expected.wandb.name = expected.wandb.name.removesuffix("-chunk1") + f"-chunk{C}"
-                self.assertEqual(experiment, expected)
-                launcher = (
-                    root / "training/sbatch/taal"
-                    / f"fs_qwen_delayed_recall_chunk{C}_short.sbatch"
-                ).read_text()
-                for setting in (
-                    "#SBATCH --partition=gpu-short", "#SBATCH --gres=gpu:h200:1",
-                    "#SBATCH --time=02:00:00", "#SBATCH --signal=B:TERM@900",
-                    "python -m utils.explorer_preflight", "exec python -m training.train",
-                    "export TAAL_TIMING_FIRST_BATCH=1", "export TAAL_KERNEL_SAMPLE=1",
-                    f'export CHECKPOINT_RUN_ID="taal-pilot1a-chunk{C}-${{SLURM_JOB_ID}}"',
-                ):
-                    self.assertIn(setting, launcher)
-                self.assertEqual(launcher.count(f"--config training/configs/taal/{filename}"), 2)
 
-    def test_pending_h200_runtime_recipe_selects_chunk8(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/taal"
-        runtime = load_config(folder / "qwen3_0_6b_delayed_recall_overfit.yaml")
-        explicit = load_config(folder / "qwen3_0_6b_delayed_recall_overfit_chunk8.yaml")
-        self.assertEqual(runtime, explicit)
-        self.assertEqual(runtime.model.memory_chunk_size, 8)
 
-    def test_2k_chunk_changes_only_chunk_size_and_run_name(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        original = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_1k.yaml")
-        larger_chunk = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_2k.yaml")
-        self.assertEqual(larger_chunk.model.chunk_size, 2048)
-        self.assertEqual(larger_chunk.data.batch_size, 1)
-        original.model.chunk_size = 2048
-        original.wandb.name = "qwen3-0.6b-cpt-fw-swa-4k-2k-2k-64k"
-        self.assertEqual(larger_chunk, original)
-
-    def test_native_4k_swa_matches_fw_training_recipe(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        swa = load_config(folder / "qwen3_0_6b_cpt_swa_4k.yaml")
-        fw = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_1k.yaml")
-        self.assertEqual(swa.model.teacher_window_size, 4096)
-        self.assertEqual(swa.model.fast_weight_layers, [])
-        self.assertEqual(swa.data.batch_size, 1)
-        self.assertEqual(swa.validation.fast_weight_read_scales, [1.0])
-        fw.model.fast_weight_layers = []
-        fw.validation.fast_weight_read_scales = [1.0]
-        fw.wandb.name = "qwen3-0.6b-cpt-swa-4k-64k"
-        self.assertEqual(swa, fw)
-
-    def test_2k_chunk_batch_two_variant(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        original = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_2k.yaml")
-        batch_two = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_2k_bs2.yaml")
-        self.assertEqual(batch_two.data.batch_size, 2)
-        original.data.batch_size = 2
-        original.wandb.name += "-bs2"
-        self.assertEqual(batch_two, original)
-
-    def test_window_decomposition_configs_change_only_named_windows(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        teacher_8k = load_config(folder / "qwen3_0_6b_cpt_fw_swa_8k_2k_2k.yaml")
-        expected_teacher_8k = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_2k.yaml")
-        expected_teacher_8k.model.teacher_window_size = 8192
-        expected_teacher_8k.wandb.name = "qwen3-0.6b-cpt-fw-swa-8k-2k-2k-64k"
-        self.assertEqual(teacher_8k, expected_teacher_8k)
-
-        student_4k = load_config(folder / "qwen3_0_6b_cpt_fw_swa_8k_4k_2k.yaml")
-        expected_student_4k = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_2k.yaml")
-        expected_student_4k.model.teacher_window_size = 8192
-        expected_student_4k.model.student_window_size = 4096
-        expected_student_4k.wandb.name = "qwen3-0.6b-cpt-fw-swa-8k-4k-2k-64k"
-        self.assertEqual(student_4k, expected_student_4k)
-
-    def test_small_window_configs_change_one_variable_per_transition(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        recipes = [
-            ("qwen3_0_6b_cpt_fw_swa_4k_2k_1k.yaml", 4096, 2048, 1024),
-            ("qwen3_0_6b_cpt_fw_swa_4k_1k_1k.yaml", 4096, 1024, 1024),
-            ("qwen3_0_6b_cpt_fw_swa_2k_1k_1k.yaml", 2048, 1024, 1024),
-            ("qwen3_0_6b_cpt_fw_swa_2k_1k_512.yaml", 2048, 1024, 512),
-        ]
-        configs = [load_config(folder / filename) for filename, *_ in recipes]
-
-        for config, (_, teacher, student, chunk) in zip(configs, recipes):
-            self.assertEqual(
-                (config.model.teacher_window_size, config.model.student_window_size, config.model.chunk_size),
-                (teacher, student, chunk),
-            )
-            self.assertEqual(config.data.batch_size, 1)
-            self.assertEqual(config.training.gradient_accumulation_steps, 16)
-
-        for previous, current in zip(configs, configs[1:]):
-            previous_values = previous.to_dict()
-            current_values = current.to_dict()
-            previous_values["wandb"]["name"] = current_values["wandb"]["name"]
-            changed_model_fields = {
-                key for key in previous_values["model"]
-                if previous_values["model"][key] != current_values["model"][key]
-            }
-            self.assertEqual(len(changed_model_fields), 1)
-            for key in changed_model_fields:
-                previous_values["model"][key] = current_values["model"][key]
-            self.assertEqual(previous_values, current_values)
 
     def test_yaml_defaults(self):
-        config = load_config(Path(__file__).resolve().parents[1] / "training/configs/ttcd/qwen3_0_6b.yaml")
+        config = load_config(Path(__file__).resolve().parents[1] / "training/configs/ttcd/example.yaml")
         expected = TrainingConfig()
         expected.training.eval_every_steps = 10
         expected.training.log_every_steps = 1
-        expected.wandb.entity = "ryanamiri05-northeastern-university"
         expected.wandb.name = "qwen3-0.6b-cpt-64k"
         self.assertIsInstance(config.model, TTCDModelConfig)
         self.assertEqual(config, expected)
@@ -289,63 +161,6 @@ class TrainingConfigTests(unittest.TestCase):
         config.data.allow_train_val_overlap = True
         config.data.batch_size = 2
         config.validate()
-
-    def test_confirmation_experiment_configs(self):
-        folder = Path(__file__).resolve().parents[1] / "training/configs/ttcd"
-        bounded = load_config(folder / "qwen3_0_6b_cpt_fw_swa_4k_2k_1k.yaml")
-        full_teacher = load_config(folder / "qwen3_0_6b_cpt_fw_full_65k_2k_1k.yaml")
-
-        expected = bounded.to_dict()
-        expected["model"]["teacher_window_size"] = 65536
-        expected["wandb"]["name"] = "qwen3-0.6b-cpt-fw-full-65k-2k-1k"
-        self.assertEqual(full_teacher.to_dict(), expected)
-
-        overfit = load_config(folder / "qwen3_0_6b_bridge_overfit.yaml")
-        self.assertEqual(overfit.data.record_format, "bridge_memory")
-        self.assertIsInstance(overfit.data, BridgeMemoryDataConfig)
-        self.assertIsInstance(overfit.loss, BridgeMemoryLossConfig)
-        self.assertTrue(overfit.data.allow_train_val_overlap)
-        self.assertEqual(overfit.loss, BridgeMemoryLossConfig(0.0, 1.0))
-        self.assertEqual(overfit.training.trainable_parameters, "ttcd_only")
-        self.assertEqual(overfit.checkpoints.selection_mode, "max")
-
-        curriculum = load_config(folder / "qwen3_0_6b_bridge_curriculum.yaml")
-        self.assertEqual(curriculum.loss, BridgeMemoryLossConfig(1.0, 1.0))
-        self.assertEqual((curriculum.data.train.start, curriculum.data.train.end), (0, 96))
-        self.assertEqual((curriculum.data.val.start, curriculum.data.val.end), (96, 128))
-        self.assertFalse(curriculum.data.allow_train_val_overlap)
-        self.assertEqual(curriculum.training.trainable_parameters, "all")
-
-        self.assertIsInstance(full_teacher.data, CausalLMDataConfig)
-        self.assertIsInstance(full_teacher.loss, CausalLMLossConfig)
-
-    def test_taal_delayed_recall_overfit_config(self):
-        path = (
-            Path(__file__).resolve().parents[1]
-            / "training/configs/taal/qwen3_0_6b_delayed_recall_overfit_chunk1.yaml"
-        )
-        config = load_config(path)
-
-        self.assertIsInstance(config.model, TaalModelConfig)
-        self.assertIsInstance(config.validation, TaalValidationConfig)
-        self.assertEqual(config.model.architecture, "taal")
-        self.assertEqual(config.model.revision, "da87bfb608c14b7cf20ba1ce41287e8de496c0cd")
-        self.assertEqual(config.model.working_memory_size, 2048)
-        self.assertEqual(config.model.memory_dim, 128)
-        self.assertEqual(config.model.memory_depth, 2)
-        self.assertEqual(config.model.memory_chunk_size, 1)
-        self.assertEqual(config.data.train.conditions, ["no_bridge"])
-        self.assertEqual((config.data.train.start, config.data.train.end), (0, 64))
-        self.assertEqual((config.data.val.start, config.data.val.end), (0, 32))
-        self.assertEqual(config.data.batch_size, 1)
-        self.assertEqual(config.loss, BridgeMemoryLossConfig(0.0, 1.0))
-        self.assertEqual(config.training.gradient_accumulation_steps, 8)
-        self.assertEqual(config.training.max_steps, 500)
-        self.assertEqual(config.scheduler.schedule_steps, 500)
-        self.assertEqual(config.scheduler.warmup_steps, 20)
-        self.assertEqual(config.training.eval_every_steps, 25)
-        self.assertEqual(config.training.trainable_parameters, "taal_only")
-        self.assertEqual(config.validation.memory_read_scales, [1.0, 0.5, 0.0])
 
     def test_unknown_yaml_setting_is_rejected(self):
         with TemporaryDirectory() as folder:

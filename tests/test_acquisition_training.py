@@ -32,7 +32,7 @@ from training.retrieval_validation import RetrievalValidation, select_probe_fami
 from tests.test_balanced_retrieval import tiny_tokenizer
 
 
-RECIPE = Path("training/configs/taal/retrieval_acquisition.yaml")
+RECIPE = Path("tests/fixtures/training/acquisition.yaml")
 
 
 def fixture_config(root):

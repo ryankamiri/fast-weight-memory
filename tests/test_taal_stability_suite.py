@@ -19,7 +19,7 @@ from evaluation.legacy.taal.stability_cache import compare_cache
 from evaluation.legacy.taal.stability_dynamics import length_examples
 from evaluation.legacy.taal.stability_precision import write_comparison
 from evaluation.legacy.taal.stability_interventions import scaled_gradient, intervene
-from evaluation.legacy.taal.stability_suite import TRAINING_ARMS, arm_config_path
+from evaluation.legacy.taal.stability_suite import TRAINING_ARMS
 from evaluation.taal.trace_export import (
     TaalTraceRecorder,
     TaalTraceExporter,
@@ -28,9 +28,9 @@ from evaluation.taal.trace_export import (
 from evaluation.taal.trace_contract import TraceEpisode
 from evaluation.legacy.taal.stability_observation import ReadRoundingRecorder
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from tests.test_taal_longmemeval import Tokenizer
-from training.config import load_config
 from training.engine import build_scheduler
 from training.optimization import build_optimizer, clip_training_gradients
 
@@ -81,7 +81,7 @@ class StabilityTests(unittest.TestCase):
             {},
         )
         for arm in ("read_ln", "scale_residual_ln"):
-            settings = load_config(arm_config_path(arm)).model
+            settings = fixture("stability_" + arm).model
             config = TaalQwen3Config(
                 hidden_size=16,
                 intermediate_size=32,
@@ -258,7 +258,7 @@ class StabilityTests(unittest.TestCase):
             )
 
     def test_clipping_and_lr_are_independently_controlled(self):
-        config = load_config(arm_config_path("clip_lr_ln"))
+        config = fixture("stability_clip_lr_ln")
         model = torch.nn.Module()
         model.body = torch.nn.Linear(2, 2, bias=False)
         model.layer = torch.nn.Module()
@@ -283,9 +283,9 @@ class StabilityTests(unittest.TestCase):
         self.assertLess(model.layer.taal.residual_gate.grad.item(), 1e-8)
 
     def test_recipes_match_except_declared_interventions(self):
-        reference = load_config(arm_config_path("baseline")).to_dict()
+        reference = fixture("stability_baseline").to_dict()
         for arm, changes in TRAINING_ARMS.items():
-            actual = load_config(arm_config_path(arm)).to_dict()
+            actual = fixture("stability_" + arm).to_dict()
             expected = copy.deepcopy(reference)
             for section, values in changes.items():
                 expected[section].update(values)
@@ -383,7 +383,7 @@ class StabilityTests(unittest.TestCase):
 
     def test_new_normalization_modes_train_reload_and_export_token_traces(self):
         for arm in ("read_ln", "scale_ln", "residual_ln", "scale_residual_ln"):
-            recipe = load_config(arm_config_path(arm))
+            recipe = fixture("stability_" + arm)
             config = TaalQwen3Config(
                 hidden_size=16,
                 intermediate_size=32,

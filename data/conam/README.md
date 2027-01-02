@@ -47,8 +47,9 @@ be the same directory.
 ## What is frozen
 
 - The study 234 checkpoint contracts pin 18 distinct datasets in the
-  RULER-F-17408 lineage. BABILong-ObjectSlow-2736 continues this lineage and
-  adds three more. The checkpoint hashes identify the runs. This command
+  RULER-F-17408 lineage. BABILong-ObjectSlow-2736 references that configuration
+  and adds three more. Its first stage resets the trainable weights and AdamW
+  state. See the [training guide](../../training/conam/README.md). The checkpoint hashes identify the runs. This command
   checks dataset bytes and does not retrain or validate checkpoint weights.
 - The study 263 manifest pins the original study 223, 224 and 242 streams
   and their combined `locked.gz`. The latter contains 480 RULER passages

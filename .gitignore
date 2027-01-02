@@ -39,3 +39,12 @@ __pycache__/
 /data/retrieval_exposure/
 /data/single_fact/
 /data/varied_retrieval/
+
+# Only the published curricula, examples and portable launcher belong in Git.
+/training/configs/*/
+!/training/configs/conam/
+!/training/configs/ttcd/
+/training/configs/ttcd/*
+!/training/configs/ttcd/example.yaml
+/training/sbatch/*
+!/training/sbatch/train.sbatch

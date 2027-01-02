@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CPT = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_cpt_audit_short.sbatch"
-TRAIN = ROOT / "training/sbatch/taal/fs_qwen_workshop_short.sbatch"
+TRAIN = ROOT / "training/sbatch/train.sbatch"
 AUDIT = ROOT / "evaluation/legacy/sbatch/taal/fs_qwen_workshop_short.sbatch"
 
 
@@ -44,8 +44,6 @@ shift
     def test_all_launch_paths_log_actual_revision_and_forward_arguments(self):
         cases = [
             (CPT, ("A", "11538464"), "--checkpoint checkpoints/taal-cpt-A-11538464/final"),
-            (TRAIN, ("narrow",), "--config training/configs/taal/workshop_narrow.yaml"),
-            (TRAIN, ("diverse",), "--arm diverse"),
             (AUDIT, ("baseline",), "baseline --output-dir output/taal/workshop-baseline-123"),
             (AUDIT, ("matched", "narrow-100", "diverse-101"), "--narrow-run narrow-100 --diverse-run diverse-101"),
         ]
@@ -57,10 +55,17 @@ shift
                     self.assertIn(f"commit={commit}", result.stdout)
                     self.assertIn(forwarded, result.stdout)
 
+    def test_portable_training_launcher_forwards_recipe_and_options(self):
+        for name in ("ruler", "babilong"):
+            config = ROOT / f"training/configs/conam/{name}.yaml"
+            result = self.run_launcher(TRAIN, str(config), "--data", "datasets/conam-replay", "--verify-only")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"-m training.conam.train --config {config} --data datasets/conam-replay --verify-only", result.stdout)
+
     def test_bad_arguments_still_fail_before_model_execution(self):
         for path, arguments in [
             (CPT, ()), (CPT, ("E", "1")), (CPT, ("A", "not-a-job")),
-            (TRAIN, ()), (TRAIN, ("typo",)), (AUDIT, ()),
+            (TRAIN, ()), (TRAIN, ("missing.yaml",)), (AUDIT, ()),
             (AUDIT, ("matched", "missing-diverse")), (AUDIT, ("typo",)),
         ]:
             with self.subTest(path=path, arguments=arguments):

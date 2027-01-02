@@ -118,7 +118,7 @@ class ExplorerPreflightTests(unittest.TestCase):
 
     def test_training_uses_transformers_cache_and_pinned_data(self):
         root = Path(__file__).resolve().parents[1]
-        config = root / "training/configs/taal/qwen3_0_6b_delayed_recall_overfit.yaml"
+        config = root / "tests/fixtures/training/preflight.yaml"
         settings = yaml.safe_load(config.read_text())
         with tempfile.TemporaryDirectory() as directory:
             # Cache contents are irrelevant here; the preflight verifies JSON readability.
@@ -153,7 +153,7 @@ class ExplorerPreflightTests(unittest.TestCase):
 
     def test_no_gpu_fails_before_network_or_model_loading(self):
         root = Path(__file__).resolve().parents[1]
-        config = root / "training/configs/taal/qwen3_0_6b_delayed_recall_overfit.yaml"
+        config = root / "tests/fixtures/training/preflight.yaml"
         with (
             patch("sys.argv", ["preflight", "--config", str(config)]),
             patch.object(explorer_preflight.torch.cuda, "is_available", return_value=False),
@@ -162,39 +162,6 @@ class ExplorerPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "BF16-capable CUDA GPU"):
                 explorer_preflight.main()
             request.assert_not_called()
-
-    def test_diagnostic_launchers_request_short_h200_and_preflight(self):
-        root = Path(__file__).resolve().parents[1]
-        for domain in ("training", "evaluation/legacy"):
-            launcher = (root / domain / "sbatch/taal/fs_qwen_delayed_recall_timing_short.sbatch").read_text()
-            self.assertIn("#SBATCH --partition=gpu-short", launcher)
-            self.assertIn("#SBATCH --gres=gpu:h200:1", launcher)
-            self.assertIn("#SBATCH --time=02:00:00", launcher)
-            self.assertIn("python -m utils.explorer_preflight", launcher)
-            self.assertIn("export TAAL_TIMING_FIRST_BATCH=1", launcher)
-            self.assertIn("export TAAL_KERNEL_SAMPLE=1", launcher)
-            for name in ("HF_HOME", "TRANSFORMERS_CACHE", "HF_DATASETS_CACHE", "http_proxy", "https_proxy"):
-                self.assertIn(f"export {name}=", launcher)
-
-    def test_cadence_launchers_keep_full_budget_and_explicit_config(self):
-        root = Path(__file__).resolve().parents[1]
-        for domain, filename in (
-            ("training", "fs_qwen_delayed_recall_overfit.sbatch"),
-            ("evaluation/legacy", "fs_qwen_delayed_recall_scores.sbatch"),
-        ):
-            launcher = (root / domain / "sbatch/taal" / filename).read_text()
-            for setting in (
-                "#SBATCH --partition=gpu", "#SBATCH --gres=gpu:h200:1",
-                "#SBATCH --time=08:00:00", "python -m utils.explorer_preflight",
-            ):
-                self.assertIn(setting, launcher)
-            for name in ("HF_HOME", "TRANSFORMERS_CACHE", "HF_DATASETS_CACHE", "http_proxy", "https_proxy"):
-                self.assertIn(f"export {name}=", launcher)
-        training = (root / "training/sbatch/taal/fs_qwen_delayed_recall_overfit.sbatch").read_text()
-        self.assertIn('TRAIN_CONFIG="${1:-training/configs/taal/qwen3_0_6b_delayed_recall_overfit.yaml}"', training)
-        self.assertEqual(training.count('--config "${TRAIN_CONFIG}"'), 2)
-        timing = (root / "training/sbatch/taal/fs_qwen_delayed_recall_timing_short.sbatch").read_text()
-        self.assertEqual(timing.count("--config training/configs/taal/qwen3_0_6b_delayed_recall_overfit_chunk1.yaml"), 2)
 
 
 if __name__ == "__main__":

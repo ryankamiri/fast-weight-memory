@@ -22,6 +22,7 @@ from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.dataloader import create_dataloader
 from data.legacy.taal_conflict_control import MODEL_ID, MODEL_REVISION
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from evaluation.taal import state_audit
 from evaluation.taal.interventions import audit_conditions
@@ -29,7 +30,7 @@ from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_state_audit
 from tests.test_training import TinyLoader, TinyModel, batch
 from training.checkpoints import ModelCheckpoints
-from training.config import CausalLMLossConfig, load_config
+from training.config import CausalLMLossConfig
 from training.engine import Progress, build_scheduler, train
 from training.train import configure_trainable_parameters, initialize_taal_gates
 
@@ -39,7 +40,7 @@ CELLS = ("reference", "cosine150", "ga4", "kv128")
 
 
 def recipe(name):
-    return load_config(ROOT / f"training/configs/taal/qwen3_0_6b_recipe_{name}.yaml")
+    return fixture(f"recipe_{name}")
 
 
 class TaalRecipeAblationTests(unittest.TestCase):
@@ -50,7 +51,7 @@ class TaalRecipeAblationTests(unittest.TestCase):
         cls.examples = build_capacity_examples(cls.tokenizer, pairs=8, gap=192)
 
     def test_reference_preserves_d_except_explicit_matching_controls(self):
-        expected = load_config(ROOT / "training/configs/taal/qwen3_0_6b_capacity_d_distance_diversity.yaml")
+        expected = fixture("capacity_d_distance_diversity")
         actual = recipe("reference")
         expected.training.max_steps = 400
         expected.training.eval_every_steps = 100

@@ -1,0 +1,13 @@
+# CPU smoke test with tiny, synthetic passages. No model or corpus downloads.
+checkpoint: example
+seed: 17201
+eos: 127
+block: 8
+heads: 4
+memory_rank: 4
+backbone_rank: 2
+clip: 1.0
+rates: {decoder: 0.00015, address: 0.0003, halt: 0.005, memory_lora: 3.0e-05, memory_core: 3.0e-05, backbone_lora: 3.0e-05}
+stages:
+- {name: tiny-retrieval, offset: 0, steps: 2, mode: single, objective: endpoint, reset: fresh}
+- {name: tiny-continuation, offset: 2, steps: 2, mode: single, objective: endpoint}

@@ -3,41 +3,34 @@
 **Persistent neural memory for language models with bounded context.**
 
 Fast-Weight Memory explores how a pretrained language model can continue learning
-within a conversation without retaining an ever-growing KV cache. The model uses
-a sliding context window as working memory and carries a fixed-size learned state
-between blocks as long-term memory.
+within a conversation without retaining an ever-growing KV cache. CoNAM processes
+passages in blocks and carries a fixed-size neural memory between them.
 
-The project currently extends dense Qwen3 models with two memory architectures:
+The project extends dense Qwen3 models with three memory architectures:
 
+- **CoNAM** learns to retrieve associations from neural weights after the
+  original passage KV cache has been discarded.
 - **TTCD** learns temporary fast weights from the difference between a
   longer-context teacher and a shorter-context student.
 - **TaaL** adds a Titans-style neural-memory module to each decoder layer and
   updates that memory online from the incoming sequence.
 
-Both architectures are built around the same goal: information that leaves the
-KV cache should still be able to affect later predictions.
+All three aim to preserve information after it leaves the KV cache.
 
-## How it works
+## How CoNAM works
 
 ```text
-incoming tokens
-      │
-      ▼
-bounded sliding-window KV cache ─── exact recent context
-      │
-      ▼
-Qwen3 decoder + persistent memory ── compressed state across windows
-      │
-      ▼
-next-token prediction
+passage block → update each layer's memory → discard the block's KV cache
+                         ↓
+question → query the updated memory → decode the answer
 ```
 
-The KV cache remains the model's precise working memory. The added memory state
-is bounded independently of conversation length and is updated as the sequence
-is processed.
+CoNAM retains the updated weights across blocks. The older TTCD and TaaL
+experiments also used sliding-window attention.
 
 | Architecture | Memory state | Write mechanism | Read mechanism |
 | --- | --- | --- | --- |
+| **CoNAM** | One multi-head memory per layer | Blockwise dot-product updates with learned strengths and momentum | Query-dependent changes in memory feed attention and a vocabulary decoder |
 | **TTCD** | Fast MLP weights at selected decoder layers | Teacher-student hidden-state corrections are accumulated and committed in chunks | The fast-weight output is added to the student representation |
 | **TaaL** | A neural-memory MLP at each decoder layer | Reconstruction surprise drives learned updates with momentum and forgetting | The current hidden state queries memory and receives a residual correction |
 
@@ -51,128 +44,36 @@ cd fast-weight-memory
 uv sync --frozen
 ```
 
-Authenticate with Hugging Face and Weights & Biases when training:
-
-```bash
-uv run hf auth login
-uv run wandb login
-```
-
 ## Training
 
-All training recipes use the same typed entry point. The `model.architecture`
-field in each YAML file selects TTCD or TaaL.
+### CoNAM
 
-### Continual pretraining
-
-[ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) provides
-natural long-form sequences for ordinary next-token continual pretraining.
-
-```bash
-uv run --frozen --no-dev torchrun --standalone --nproc-per-node=1 \
-  -m training.train \
-  --config training/configs/ttcd/qwen3_0_6b.yaml
-```
-
-### Configuration
-
-Architecture-specific recipes live in:
-
-- `training/configs/ttcd/`
-- `training/configs/taal/`
-
-Each recipe configures the base model, memory geometry, dataset, loss,
-optimization, validation ablations, checkpointing, and experiment tracking.
-Checkpoints are written to `checkpoints/<wandb-run-id>/{best,final}`.
-
-### Modal execution
-
-Explorer continues to use the launchers under `training/sbatch/`. Modal runs
-the same trainer and evaluation code on one A100 40 GB per active stage, with
-2 physical CPUs and 32 GiB host RAM. Install the optional client and authenticate:
+[Reproduce the training curricula](training/conam/README.md) for RULER-F-17408
+and BABILong-ObjectSlow-2736. Each recipe fixes the data, batch order, stage
+boundaries and optimizer transitions. Start with a four-update CPU example
+that uses a tiny random model and synthetic inputs.
 
 ```bash
-uv sync --frozen --group cloud
-uv run --group cloud modal token new
-uv run --group cloud python -m scripts.modal_setup --wandb
+uv run --frozen python -m training.conam.train \
+  --config training/configs/conam/example.yaml --output checkpoints/example
 ```
 
-Setup uploads the existing `data/single_fact` bundle, verifies its hashes, and
-creates dataset, artifact, and model-cache volumes. It starts no compute.
-`--wandb` creates a named Modal secret from the local W&B login; credentials
-and generated data are excluded from the source image.
+The [dataset guide](data/conam/README.md) lists the external files for a full
+rebuild. The training guide covers offline verification, pretrained weights,
+stage-based resumes and optional Slurm execution.
 
-Once billing is enabled, run the existing single-fact pipeline:
+### TTCD and earlier TaaL experiments
+
+The original trainer loads typed configs for TTCD and TaaL. This example uses
+[ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) for TTCD.
+Configure Hugging Face and Weights & Biases as needed for this trainer.
 
 ```bash
-uv run --group cloud modal run --detach -m scripts.modal_training \
-  --run-name single-fact-modal-run1 --suite single-fact \
-  --hours 4 --attempts 2 --launch
+uv run --frozen torchrun --standalone --nproc-per-node=1 \
+  -m training.train --config training/configs/ttcd/example.yaml
 ```
 
-Use `--suite fp32` for matched FP32 acquisition followed by its precision audit.
-Omit `--detach` to stay attached; closing an attached client can terminate its
-run. With `--detach`, the cloud coordinator owns the dependent stages, so the
-laptop can disconnect after the coordinator starts. Omitting `--launch` prints
-the plan without invoking the workers, though Modal still initializes the app.
-
-Modal training saves a complete recovery checkpoint every 32 optimizer updates,
-including optimizer, scheduler, RNG and data position. A restarted worker resumes
-the newest valid snapshot; at most 31 unsaved updates may be repeated. Attempts
-are capped, ordinary training errors stop the run, and partial training cannot
-release dependent evaluations. Traces, predictions, logs and checkpoints persist
-in `taal-runs`; input versions and code hashes are recorded. The example allows
-up to 32 GPU-hours across four stages and their retries, plus startup/shutdown
-overhead. This is a runtime bound, not a dollar spending limit.
-
-Attached/detached restart checks use a separate CPU-only function:
-
-```bash
-uv run --group cloud modal run -m scripts.modal_lifecycle_check --name attached-check
-uv run --group cloud modal run --detach -m scripts.modal_lifecycle_check \
-  --name detached-check --seconds 45
-```
-
-The check deliberately fails after saving step 3 and must resume at step 4.
-This tests durable restart behavior, not an actual provider preemption event.
-Receipts are saved under `taal-runs:/lifecycle-checks/`. Use a new descriptive
-name for a new run; an existing name belongs to its original inputs and calls.
-
-Download a completed run without allocating compute:
-
-```bash
-uv run --group cloud modal volume get taal-runs /output/single-fact-modal-run1 output/
-uv run --group cloud modal volume get taal-runs /checkpoints/single-fact-modal-run1-acquisition checkpoints/
-```
-
-## Datasets
-
-The two training datasets answer different research questions:
-
-| Dataset | Purpose | Objective |
-| --- | --- | --- |
-| [ProLong](https://huggingface.co/datasets/ryankamiri/prolong-qwen) | Train memory-augmented models on natural long-form text | Next-token prediction over the sequence |
-| [Bridge memory](https://huggingface.co/datasets/ryankamiri/ttcd-bridge-memory) | Isolate recall after information leaves the KV cache | Delayed-answer prediction under visible, bridge, and no-bridge conditions |
-
-Rebuild the Qwen-tokenized ProLong dataset with:
-
-```bash
-uv run python -m scripts.prepare_prolong \
-  --repo-id ryankamiri/prolong-qwen
-```
-
-Generate a bridge-memory configuration with custom window geometry:
-
-```bash
-uv run python -m scripts.prepare_ttcd_bridge \
-  --teacher-window-size 4096 \
-  --student-window-size 2048 \
-  --chunk-size 1024
-```
-
-This creates a Hugging Face dataset configuration named
-`t4096-s2048-c1024`. The geometry controls where facts, bridge mentions, and
-queries appear; the resulting records can be used by either memory architecture.
+Historical recipes and site-specific Slurm jobs are kept locally.
 
 ## Evaluation
 
@@ -201,12 +102,6 @@ Set the relevant judge key in `.env` using `.env.example` as a template:
 ```bash
 OPENAI_API_KEY=...
 TYPESAFE_API_KEY=...
-```
-
-Prepare LongMemEval:
-
-```bash
-uv run python -m scripts.prepare_longmemeval --variant oracle --upload
 ```
 
 Example Explorer submissions:
@@ -241,17 +136,12 @@ architectures/
   ttcd/         Teacher-student fast-weight architecture
   titans/       Online neural-memory implementation
   taal/         Titans-as-a-Layer Qwen integration
-training/       Typed configs, dataloaders, trainer, and Slurm launchers
+data/conam/     Frozen dataset reconstruction and source hashes
+training/       CoNAM curricula, trainer and portable Slurm launcher
 evaluation/
   conam/        Offline paper metrics, verification and plots
   shared/       Benchmark runners and official scorers
   taal/         Training and trace dependencies
   legacy/       Historical experiments, configs and Slurm launchers
-scripts/        Data preparation, training and evaluation runners
-  legacy/       Historical experiments isolated from CoNAM inference
 tests/          Architecture, state, training, and evaluation tests
-throwaways/     Vibe-coded, disposable research prototypes
 ```
-
-The [CoNAM code guide](scripts/README.md) traces the frozen model from passage
-encoding to answer generation and locates the earlier Qwen pilots.

@@ -1,0 +1,131 @@
+capacity_b_distance:
+  data:
+    dataset_id: data/taal_capacity_2_gap192.jsonl
+    train: {end: 2}
+    val: {end: 2}
+    shuffle_buffer_size: 2
+  wandb: {name: taal-capacity-b-distance-c1}
+capacity_c_diversity:
+  data: {dataset_id: data/taal_capacity_16_gap64.jsonl, seq_len: 96}
+  wandb: {name: taal-capacity-c-diversity-c1}
+capacity_d_distance_diversity: {}
+capacity_paired:
+  data:
+    dataset_id: data/taal_min_capacity.jsonl
+    train: {end: 2}
+    val: {end: 2}
+    seq_len: 96
+    shuffle_buffer_size: 2
+  wandb: {name: taal-capacity-paired-c1}
+capacity_single:
+  data:
+    dataset_id: data/taal_min_capacity.jsonl
+    train: {end: 1}
+    val: {end: 1}
+    seq_len: 96
+    shuffle_buffer_size: 2
+  wandb: {name: taal-capacity-single-c1}
+conflict_gate_start:
+  model: {working_memory_size: 128, max_persistent_kv_tokens: 64}
+  data: {dataset_id: data/taal_conflict_control.jsonl, seq_len: 256}
+  scheduler: {schedule_steps: 150, final_lr: 1.0e-05}
+  training: {max_steps: 150, gradient_accumulation_steps: 4, save_traces: null, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints: {selection_metric: val/micro_conflict_exact_candidate_accuracy, selection_mode: max}
+  wandb: {name: taal-conflict-c1-gate-start}
+conflict_no_fresh_query:
+  model: {working_memory_size: 128, max_persistent_kv_tokens: 64}
+  data: {dataset_id: data/taal_conflict_control.jsonl, query_fresh_writes_enabled: false,
+    seq_len: 256}
+  scheduler: {schedule_steps: 150, final_lr: 1.0e-05}
+  training: {max_steps: 125, gradient_accumulation_steps: 4, save_traces: null, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints: {selection_metric: val/micro_conflict_exact_candidate_accuracy, selection_mode: max}
+  wandb: {name: taal-conflict-c1-gate-start-no-fresh-query}
+recipe_cosine150:
+  scheduler: {schedule_steps: 150, final_lr: 1.0e-05}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100]
+  wandb: {name: taal-recipe-cosine150}
+recipe_ga4:
+  training: {max_steps: 100, gradient_accumulation_steps: 4, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100]
+  wandb: {name: taal-recipe-ga4}
+recipe_kv128:
+  model: {working_memory_size: 128}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100]
+  wandb: {name: taal-recipe-kv128}
+recipe_reference:
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100]
+  wandb: {name: taal-recipe-reference}
+norm_baseline:
+  model: {memory_pre_rmsnorm: false, memory_mlp_output_layernorm: false, memory_normalization_eps: 1.0e-06}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100, 200, 300, 400]
+  wandb: {name: taal-norm-train-baseline}
+norm_both:
+  model: {memory_pre_rmsnorm: true, memory_mlp_output_layernorm: true, memory_normalization_eps: 1.0e-06}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100, 200, 300, 400]
+  wandb: {name: taal-norm-train-both}
+norm_input:
+  model: {memory_pre_rmsnorm: true, memory_mlp_output_layernorm: false, memory_normalization_eps: 1.0e-06}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100, 200, 300, 400]
+  wandb: {name: taal-norm-train-input}
+norm_mlp:
+  model: {memory_pre_rmsnorm: false, memory_mlp_output_layernorm: true, memory_normalization_eps: 1.0e-06}
+  training: {max_steps: 400, eval_every_steps: 100, early_stop_accuracy_metric: null,
+    early_stop_val_loss: null}
+  checkpoints:
+    save_steps: [100, 200, 300, 400]
+  wandb: {name: taal-norm-train-mlp}
+# Stability cases inherit the normalization baseline.
+stability_baseline:
+  wandb: {name: taal-stability-baseline}
+stability_clip_ln:
+  model: {memory_mlp_output_layernorm: true}
+  optimizer: {gate_max_grad_norm: 2.0}
+  wandb: {name: taal-stability-clip_ln}
+stability_clip_lr_ln:
+  model: {memory_mlp_output_layernorm: true}
+  optimizer: {gate_lr_multiplier: 2.0, gate_max_grad_norm: 2.0}
+  wandb: {name: taal-stability-clip_lr_ln}
+stability_lr_ln:
+  model: {memory_mlp_output_layernorm: true}
+  optimizer: {gate_lr_multiplier: 2.0}
+  wandb: {name: taal-stability-lr_ln}
+stability_output_ln:
+  model: {memory_mlp_output_layernorm: true}
+  wandb: {name: taal-stability-output_ln}
+stability_read_ln:
+  model: {memory_read_layernorm: true}
+  wandb: {name: taal-stability-read_ln}
+stability_residual_ln:
+  model: {memory_mlp_output_layernorm: true, memory_norm_residual: true}
+  wandb: {name: taal-stability-residual_ln}
+stability_scale_ln:
+  model: {memory_mlp_output_layernorm: true, memory_norm_learned_scale: true}
+  wandb: {name: taal-stability-scale_ln}
+stability_scale_residual_ln:
+  model: {memory_mlp_output_layernorm: true, memory_norm_learned_scale: true, memory_norm_residual: true}
+  wandb: {name: taal-stability-scale_residual_ln}
+stability_small_write_ln:
+  model: {memory_initial_write_strength: 0.01, memory_mlp_output_layernorm: true}
+  wandb: {name: taal-stability-small_write_ln}

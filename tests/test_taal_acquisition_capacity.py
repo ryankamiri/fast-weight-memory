@@ -10,6 +10,7 @@ import yaml
 from architectures.taal.qwen.causal_lm import TaalQwen3ForCausalLM
 from data.legacy.taal_conflict_control import MODEL_ID
 from data.legacy.taal_min_capacity import build_capacity_examples
+from tests.training_fixtures import fixture
 from tests.taal_fixtures import qwen_tokenizer
 from evaluation.legacy.taal.acquisition_diagnostic import (
     STAGES, acquisition_rows, collect_acquisition, opposing_donors,
@@ -17,7 +18,6 @@ from evaluation.legacy.taal.acquisition_diagnostic import (
 from evaluation.taal.trace_export import TaalTraceExporter
 from evaluation.taal.training_trace import export_training_traces
 from tests import test_taal_state_audit
-from training.config import load_config
 from training.engine import build_scheduler, train
 from training.stopping import reached_validation_target
 from training.train import configure_trainable_parameters
@@ -58,7 +58,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
 
     def test_config_budget_trace_and_convergence_gate(self):
         for name, count in (("single", 1), ("paired", 2)):
-            config = load_config(str(self.root / f"training/configs/taal/qwen3_0_6b_capacity_{name}.yaml"))
+            config = fixture(f"capacity_{name}")
             self.assertEqual(config.data.train.end, count)
             self.assertEqual(config.data.val.end, count)
             self.assertEqual(config.model.memory_chunk_size, 1)
@@ -76,7 +76,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
             config.training.early_stop_accuracy_metric = None
             with self.assertRaisesRegex(ValueError, "both"):
                 config.validate()
-        old = load_config(str(self.root / "training/configs/taal/qwen3_0_6b_conflict_gate_start.yaml"))
+        old = fixture("conflict_gate_start")
         self.assertFalse(reached_validation_target({}, old.training))
 
     @torch.inference_mode()
@@ -113,7 +113,7 @@ class AcquisitionCapacityTests(unittest.TestCase):
 
     def test_training_step_validation_and_all_selected_trace_export(self):
         model = self.model().train()
-        config = load_config(str(self.root / "training/configs/taal/qwen3_0_6b_capacity_paired.yaml"))
+        config = fixture("capacity_paired")
         config.training.max_steps = 1
         config.training.eval_every_steps = 1
         parameters = configure_trainable_parameters(model, "taal_only")
@@ -160,7 +160,6 @@ class AcquisitionCapacityTests(unittest.TestCase):
 
     def test_short_launchers_and_eval_trace_contract(self):
         launchers = (
-            "training/sbatch/taal/fs_qwen_capacity_short.sbatch",
             "evaluation/legacy/sbatch/taal/fs_qwen_acquisition_short.sbatch",
             "evaluation/legacy/sbatch/taal/fs_qwen_capacity_audit_short.sbatch",
         )
