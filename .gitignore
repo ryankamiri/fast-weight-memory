@@ -9,6 +9,7 @@ __pycache__/
 /datasets/
 /docs/research/
 /scripts/
+/throwaways/
 /data/taal_conflict_control.jsonl
 /data/taal_conflict_control.metadata.json
 /data/taal_state_probe.jsonl
